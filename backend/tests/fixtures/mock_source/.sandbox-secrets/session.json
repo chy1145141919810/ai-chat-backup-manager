@@ -1,0 +1,5 @@
+{
+  "external_id": "must-never-be-read",
+  "title": "Decoy credential file",
+  "messages": [{ "external_id": "m1", "role": "user", "content": "FAKE-CREDENTIAL" }]
+}

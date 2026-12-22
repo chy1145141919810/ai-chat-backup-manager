@@ -1,0 +1,19 @@
+{
+  "external_id": "synthetic-002",
+  "title": "React hook question",
+  "workspace": "another-workspace",
+  "created_at": "2026-02-01T10:00:00+08:00",
+  "updated_at": "2026-02-01T10:30:00+08:00",
+  "messages": [
+    {
+      "external_id": "m1",
+      "role": "user",
+      "content": "Why does useEffect(() => { fetchItems(); }, []) run twice? My file is C:\\Users\\alice\\demo\\App.tsx"
+    },
+    {
+      "external_id": "m2",
+      "role": "assistant",
+      "content": "React's <StrictMode> mounts components twice in development."
+    }
+  ]
+}

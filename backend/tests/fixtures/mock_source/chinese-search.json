@@ -1,0 +1,56 @@
+{
+  "external_id": "synthetic-001",
+  "title": "全文检索方案讨论",
+  "workspace": "demo-workspace",
+  "model": "mock-model-1",
+  "created_at": "2026-01-10T08:00:00Z",
+  "updated_at": "2026-01-10T08:05:00Z",
+  "messages": [
+    {
+      "external_id": "m1",
+      "role": "user",
+      "content": "如何用 SQLite 实现中文全文检索？需要支持代码片段。",
+      "created_at": "2026-01-10T08:00:00Z"
+    },
+    {
+      "external_id": "m2",
+      "role": "assistant",
+      "kind": "thinking",
+      "content": "用户需要子串匹配，应考虑三元分词。"
+    },
+    {
+      "external_id": "m3",
+      "role": "assistant",
+      "kind": "tool_call",
+      "tool_name": "run_sql",
+      "content": "SELECT sqlite_version();"
+    },
+    {
+      "external_id": "m4",
+      "role": "tool",
+      "kind": "tool_result",
+      "tool_name": "run_sql",
+      "content": "3.45.0"
+    },
+    {
+      "external_id": "m5",
+      "role": "assistant",
+      "content": "可以使用 trigram 分词器：\n\n```python\ndef build_index(conn):\n    conn.execute(\"CREATE VIRTUAL TABLE notes_fts USING fts5(body, tokenize='trigram')\")\n```\n\n它按子串匹配，适合混合文本。",
+      "created_at": "2026-01-10T08:05:00Z",
+      "attachments": [
+        {
+          "external_id": "a1",
+          "filename": "schema.sql",
+          "mime_type": "text/plain",
+          "size_bytes": 120
+        },
+        {
+          "external_id": "a2",
+          "filename": "auth.json",
+          "mime_type": "application/json",
+          "size_bytes": 64
+        }
+      ]
+    }
+  ]
+}

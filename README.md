@@ -1,0 +1,135 @@
+# AI Chat Backup Manager
+
+把 Claude、ChatGPT、Gemini 的聊天记录集中备份到你自己的电脑上，统一检索、标注和导出。
+
+*A local-first, append-only vault for your Claude, ChatGPT and Gemini chat history.*
+
+> **当前状态：M0（开发中）。** 存储层、API 和测试基建已经可用。Claude、ChatGPT、Gemini 的
+> Adapter 目前只是骨架，还不能导入真实聊天记录。
+
+## 设计原则
+
+- **数据留在本地。** 后端只监听 `127.0.0.1`，不上传任何内容。
+- **只增不删。** 源端的对话消失后，保险库只会把它标记为 `source_missing`，内容完整保留。
+  数据库触发器会拒绝删除对话、消息和附件记录。
+- **不碰凭据。** `auth.json`、`.credentials.json`、`.env`、私钥等文件不会被读取。
+- **分享前可脱敏。** 生成续聊内容时，默认遮盖 API Key、Token 和本机绝对路径。脱敏基于规则匹配，
+  不能保证找出所有敏感信息，分享前请自己再检查一遍。
+
+## 快速开始
+
+需要 Python 3.11+ 和 Node.js 22.12+。
+
+```bash
+git clone https://github.com/chy1145141919810/ai-chat-backup-manager.git
+cd ai-chat-backup-manager
+```
+
+后端：
+
+```bash
+cd backend
+python -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -e ".[dev]"
+aicbm serve
+```
+
+API 文档在 <http://127.0.0.1:8765/docs>。
+
+前端（另开一个终端）：
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+打开 <http://127.0.0.1:5173>，页面会显示后端是否连通。
+
+### 用合成数据试用
+
+设置环境变量 `AI_CHAT_ENABLE_MOCK=1` 后会多出一个 `mock` 来源。把它的路径指向
+`backend/tests/fixtures/mock_source` 的绝对路径（见下方配置），再运行
+`aicbm sync --provider mock`，就能得到两段虚构的对话。
+
+## 命令行
+
+| 命令 | 作用 |
+| --- | --- |
+| `aicbm init` | 创建保险库，或升级已有保险库的结构 |
+| `aicbm serve` | 启动 API |
+| `aicbm sources` | 查看同步时会读取哪些目录 |
+| `aicbm sync` | 执行增量同步，可用 `--provider` 指定来源 |
+
+## 配置
+
+配置文件 `config.toml` 是可选的，默认位置：
+
+- Windows：`%APPDATA%\ai-chat-backup-manager\config.toml`
+- macOS：`~/Library/Application Support/ai-chat-backup-manager/config.toml`
+- Linux：`~/.config/ai-chat-backup-manager/config.toml`
+
+```toml
+vault_dir = "~/AIChatVault"
+
+[sources.claude]
+enabled = true
+paths = []                       # 留空表示自动探测
+
+[sources.chatgpt]
+paths = ["~/some-other-folder"]  # 填写后会替代自动探测
+```
+
+| 环境变量 | 作用 |
+| --- | --- |
+| `AI_CHAT_VAULT_DIR` | 覆盖保险库目录，优先于配置文件 |
+| `AI_CHAT_CONFIG_FILE` | 使用其他位置的配置文件 |
+| `AI_CHAT_ENABLE_MOCK` | 设为 `1` 时启用 `mock` 来源 |
+
+自动探测会检查以下位置：
+
+| 来源 | 环境变量 | 默认位置 |
+| --- | --- | --- |
+| `claude` | `CLAUDE_CONFIG_DIR` | `~/.claude` |
+| `chatgpt` | `CODEX_HOME` | `~/.codex` |
+| `gemini` | 无 | `~/.gemini/antigravity` |
+
+## API
+
+所有路由都在 `/api/v1` 下。
+
+| 方法与路径 | 作用 |
+| --- | --- |
+| `GET /health` | 健康检查 |
+| `GET /conversations` | 对话列表，支持筛选和分页 |
+| `GET /conversations/{id}` | 对话详情 |
+| `PATCH /conversations/{id}` | 更新星标和标签 |
+| `GET /search?q=` | 全文检索，返回命中片段 |
+| `POST /sync` | 增量同步 |
+| `POST /conversations/{id}/context` | 生成跨平台续聊 Markdown |
+| `GET /conversations/{id}/export?format=` | 导出 `markdown` 或 `json` |
+| `GET`、`PUT /settings/sources` | 查看和修改来源设置 |
+
+检索时，多个词之间是“且”的关系，用双引号可以搜索带空格的短语。三个字符及以上的词走 FTS5 索引，
+更短的词（例如两个字的中文词）会退回到逐条扫描，数据量大时较慢。
+
+## 目录结构
+
+```text
+backend/app/adapters/   各平台的 Adapter 和统一数据模型
+backend/app/api/        /api/v1 路由与请求、响应模型
+backend/app/db/         连接、迁移脚本和读写方法
+backend/app/services/   同步流程与 Markdown 生成
+backend/app/config.py   配置和来源自动探测
+backend/app/security.py 凭据文件拦截与文本脱敏
+frontend/               React 前端
+```
+
+## 参与贡献
+
+请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+## 许可证
+
+[MIT](LICENSE)

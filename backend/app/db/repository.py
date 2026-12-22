@@ -1,0 +1,537 @@
+"""Reads and writes against the vault.
+
+There is deliberately no function here that deletes conversations or messages. When a
+source disappears, `mark_missing_sources` sets a flag and the content stays as it was.
+
+Functions that write expect to be called inside `app.db.transaction`.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import re
+import sqlite3
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from app.adapters.base import CanonicalAttachment, CanonicalConversation, CanonicalMessage
+
+UpsertOutcome = Literal["created", "updated", "unchanged"]
+
+
+def format_timestamp(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+
+def utc_now() -> str:
+    return format_timestamp(datetime.now(UTC)) or ""
+
+
+def _json(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True)
+
+
+# --- Writing conversations ------------------------------------------------------------
+
+
+def upsert_conversation(
+    conn: sqlite3.Connection, conversation: CanonicalConversation, *, provider: str
+) -> UpsertOutcome:
+    """Insert or refresh one conversation, identified by provider and external_id.
+
+    Messages that are no longer part of the snapshot are kept. Stars and tags belong to
+    the user and are never touched.
+    """
+    now = utc_now()
+    digest = conversation.content_hash()
+    existing = conn.execute(
+        "SELECT id, content_hash FROM conversations WHERE provider = ? AND external_id = ?",
+        (provider, conversation.external_id),
+    ).fetchone()
+    values = {
+        "provider": provider,
+        "external_id": conversation.external_id,
+        "origin": conversation.origin,
+        "title": conversation.title,
+        "workspace": conversation.workspace,
+        "model": conversation.model,
+        "source_path": conversation.source_path,
+        "created_at": format_timestamp(conversation.created_at),
+        "updated_at": format_timestamp(conversation.updated_at),
+        "content_hash": digest,
+        "metadata": _json(conversation.metadata),
+        "now": now,
+    }
+
+    if existing is None:
+        cursor = conn.execute(
+            """
+            INSERT INTO conversations (
+                provider, external_id, origin, title, workspace, model, source_path,
+                created_at, updated_at, content_hash, metadata, first_synced_at, last_synced_at
+            ) VALUES (
+                :provider, :external_id, :origin, :title, :workspace, :model, :source_path,
+                :created_at, :updated_at, :content_hash, :metadata, :now, :now
+            )
+            """,
+            values,
+        )
+        _merge_messages(conn, int(cursor.lastrowid or 0), conversation.messages)
+        return "created"
+
+    if conversation.origin == "local":
+        confirm_present(conn, provider, conversation.external_id)
+    if existing["content_hash"] == digest:
+        return "unchanged"
+
+    conn.execute(
+        """
+        UPDATE conversations SET
+            origin = CASE WHEN origin = 'local' THEN origin ELSE :origin END,
+            title = COALESCE(:title, title),
+            workspace = COALESCE(:workspace, workspace),
+            model = COALESCE(:model, model),
+            source_path = COALESCE(:source_path, source_path),
+            created_at = COALESCE(created_at, :created_at),
+            updated_at = COALESCE(:updated_at, updated_at),
+            content_hash = :content_hash,
+            metadata = :metadata,
+            last_synced_at = :now
+        WHERE id = :id
+        """,
+        {**values, "id": existing["id"]},
+    )
+    _merge_messages(conn, existing["id"], conversation.messages)
+    return "updated"
+
+
+def merge_order(stored: Sequence[str], incoming: Sequence[str]) -> list[str]:
+    """Combine two message orders without dropping anything.
+
+    New ids are placed next to the neighbours they have in ``incoming``. When the two have
+    nothing in common, the incoming ids go to the end.
+    """
+    known = set(stored)
+    after: dict[str, list[str]] = {}
+    before: dict[str, list[str]] = {}
+    leading: list[str] = []
+    anchor: str | None = None
+    for item in incoming:
+        if item in known:
+            if anchor is None:
+                before[item] = leading
+                leading = []
+            anchor = item
+        elif anchor is None:
+            leading.append(item)
+        else:
+            after.setdefault(anchor, []).append(item)
+    merged: list[str] = []
+    for item in stored:
+        merged += before.get(item, [])
+        merged.append(item)
+        merged += after.get(item, [])
+    return merged + leading
+
+
+def _merge_messages(
+    conn: sqlite3.Connection, conversation_id: int, messages: Sequence[CanonicalMessage]
+) -> None:
+    stored = {
+        row["external_id"]: row
+        for row in conn.execute(
+            "SELECT id, external_id, seq, content_hash FROM messages "
+            "WHERE conversation_id = ? ORDER BY seq, id",
+            (conversation_id,),
+        )
+    }
+    order = merge_order(list(stored), [m.external_id for m in messages])
+    position = {external_id: seq for seq, external_id in enumerate(order)}
+
+    for message in messages:
+        row = stored.get(message.external_id)
+        digest = message.content_hash()
+        if row is not None and row["content_hash"] == digest:
+            continue
+        values = {
+            "conversation_id": conversation_id,
+            "external_id": message.external_id,
+            "seq": position[message.external_id],
+            "role": message.role,
+            "kind": message.kind,
+            "tool_name": message.tool_name,
+            "model": message.model,
+            "content": message.content,
+            "created_at": format_timestamp(message.created_at),
+            "content_hash": digest,
+            "metadata": _json(message.metadata),
+        }
+        if row is None:
+            cursor = conn.execute(
+                """
+                INSERT INTO messages (
+                    conversation_id, external_id, seq, role, kind, tool_name, model,
+                    content, created_at, content_hash, metadata
+                ) VALUES (
+                    :conversation_id, :external_id, :seq, :role, :kind, :tool_name, :model,
+                    :content, :created_at, :content_hash, :metadata
+                )
+                """,
+                values,
+            )
+            message_id = int(cursor.lastrowid or 0)
+        else:
+            # A message that was blanked at the source keeps its archived text.
+            message_id = row["id"]
+            conn.execute(
+                """
+                UPDATE messages SET
+                    role = :role, kind = :kind,
+                    tool_name = COALESCE(:tool_name, tool_name),
+                    model = COALESCE(:model, model),
+                    content = CASE WHEN :content = '' THEN content ELSE :content END,
+                    created_at = COALESCE(:created_at, created_at),
+                    content_hash = :content_hash, metadata = :metadata
+                WHERE id = :id
+                """,
+                {**values, "id": message_id},
+            )
+        _upsert_attachments(conn, message_id, message.attachments)
+
+    for external_id, row in stored.items():
+        if row["seq"] != position[external_id]:
+            conn.execute(
+                "UPDATE messages SET seq = ? WHERE id = ?", (position[external_id], row["id"])
+            )
+
+
+def _upsert_attachments(
+    conn: sqlite3.Connection, message_id: int, attachments: Iterable[CanonicalAttachment]
+) -> None:
+    conn.executemany(
+        """
+        INSERT INTO attachments (
+            message_id, external_id, filename, mime_type, size_bytes, sha256, source_path
+        ) VALUES (
+            :message_id, :external_id, :filename, :mime_type, :size_bytes, :sha256, :source_path
+        )
+        ON CONFLICT (message_id, external_id) DO UPDATE SET
+            filename = excluded.filename,
+            mime_type = COALESCE(excluded.mime_type, mime_type),
+            size_bytes = COALESCE(excluded.size_bytes, size_bytes),
+            sha256 = COALESCE(excluded.sha256, sha256),
+            source_path = COALESCE(excluded.source_path, source_path)
+        """,
+        [{"message_id": message_id, **a.model_dump()} for a in attachments],
+    )
+
+
+# --- Source presence ------------------------------------------------------------------
+
+
+def confirm_present(conn: sqlite3.Connection, provider: str, external_id: str) -> bool:
+    """Record that a conversation still exists at its source. False if it is not archived."""
+    cursor = conn.execute(
+        "UPDATE conversations SET source_missing = 0, missing_since = NULL, last_synced_at = ? "
+        "WHERE provider = ? AND external_id = ?",
+        (utc_now(), provider, external_id),
+    )
+    return cursor.rowcount > 0
+
+
+def mark_missing_sources(
+    conn: sqlite3.Connection, provider: str, present_external_ids: Iterable[str]
+) -> int:
+    """Flag local conversations that the source no longer has. Nothing is ever deleted.
+
+    Conversations that came from a web export have no local source and are left alone.
+    Returns how many conversations were newly flagged.
+    """
+    present = set(present_external_ids)
+    missing = [
+        (utc_now(), row["id"])
+        for row in conn.execute(
+            "SELECT id, external_id FROM conversations "
+            "WHERE provider = ? AND origin = 'local' AND source_missing = 0",
+            (provider,),
+        )
+        if row["external_id"] not in present
+    ]
+    conn.executemany(
+        "UPDATE conversations SET source_missing = 1, missing_since = ? WHERE id = ?", missing
+    )
+    return len(missing)
+
+
+# --- Reading conversations ------------------------------------------------------------
+
+_SUMMARY_COLUMNS = """
+    c.id, c.provider, c.external_id, c.origin, c.title, c.workspace, c.model,
+    c.created_at, c.updated_at, c.starred, c.source_missing, c.missing_since,
+    c.first_synced_at, c.last_synced_at, c.source_path, c.metadata,
+    (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count
+"""
+
+
+@dataclass(frozen=True)
+class ConversationFilter:
+    provider: str | None = None
+    workspace: str | None = None
+    tag: str | None = None
+    starred: bool | None = None
+    source_missing: bool | None = None
+
+    def where(self) -> tuple[str, list[Any]]:
+        clauses, params = ["1 = 1"], []
+        for column in ("provider", "workspace", "starred", "source_missing"):
+            value = getattr(self, column)
+            if value is not None:
+                clauses.append(f"c.{column} = ?")
+                params.append(value)
+        if self.tag is not None:
+            clauses.append(
+                "EXISTS (SELECT 1 FROM conversation_tags ct JOIN tags t ON t.id = ct.tag_id "
+                "WHERE ct.conversation_id = c.id AND t.name = ?)"
+            )
+            params.append(self.tag)
+        return " AND ".join(clauses), params
+
+
+def _conversation(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
+    tags = conn.execute(
+        "SELECT t.name FROM conversation_tags ct JOIN tags t ON t.id = ct.tag_id "
+        "WHERE ct.conversation_id = ? ORDER BY t.name",
+        (row["id"],),
+    )
+    return {
+        **dict(row),
+        "metadata": json.loads(row["metadata"]),
+        "tags": [tag["name"] for tag in tags],
+    }
+
+
+def list_conversations(
+    conn: sqlite3.Connection, filters: ConversationFilter, *, limit: int, offset: int
+) -> tuple[list[dict[str, Any]], int]:
+    # Only fixed column names are interpolated; every value is a bound parameter.
+    where, params = filters.where()
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM conversations c WHERE {where}",  # noqa: S608
+        params,
+    ).fetchone()[0]
+    rows = conn.execute(
+        f"SELECT {_SUMMARY_COLUMNS} FROM conversations c WHERE {where} "  # noqa: S608
+        "ORDER BY COALESCE(c.updated_at, c.created_at, c.first_synced_at) DESC, c.id DESC "
+        "LIMIT ? OFFSET ?",
+        [*params, limit, offset],
+    ).fetchall()
+    return [_conversation(conn, row) for row in rows], total
+
+
+def get_conversation(conn: sqlite3.Connection, conversation_id: int) -> dict[str, Any] | None:
+    """Return a conversation with its messages and attachments, or None."""
+    row = conn.execute(
+        f"SELECT {_SUMMARY_COLUMNS} FROM conversations c WHERE c.id = ?",  # noqa: S608
+        (conversation_id,),
+    ).fetchone()
+    if row is None:
+        return None
+    attachments: dict[int, list[dict[str, Any]]] = {}
+    for item in conn.execute(
+        "SELECT a.* FROM attachments a JOIN messages m ON m.id = a.message_id "
+        "WHERE m.conversation_id = ? ORDER BY a.id",
+        (conversation_id,),
+    ):
+        attachments.setdefault(item["message_id"], []).append(dict(item))
+    messages = [
+        {
+            **dict(message),
+            "metadata": json.loads(message["metadata"]),
+            "attachments": attachments.get(message["id"], []),
+        }
+        for message in conn.execute(
+            "SELECT id, external_id, seq, role, kind, tool_name, model, content, created_at, "
+            "metadata FROM messages WHERE conversation_id = ? ORDER BY seq, id",
+            (conversation_id,),
+        )
+    ]
+    return {**_conversation(conn, row), "messages": messages}
+
+
+def conversation_exists(conn: sqlite3.Connection, conversation_id: int) -> bool:
+    row = conn.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+    return row is not None
+
+
+# --- User annotations -----------------------------------------------------------------
+
+
+def set_starred(conn: sqlite3.Connection, conversation_id: int, starred: bool) -> None:
+    conn.execute("UPDATE conversations SET starred = ? WHERE id = ?", (starred, conversation_id))
+
+
+def set_tags(conn: sqlite3.Connection, conversation_id: int, tags: Iterable[str]) -> None:
+    """Replace the conversation's tags."""
+    conn.execute("DELETE FROM conversation_tags WHERE conversation_id = ?", (conversation_id,))
+    for tag in tags:
+        conn.execute("INSERT INTO tags (name) VALUES (?) ON CONFLICT DO NOTHING", (tag,))
+        conn.execute(
+            "INSERT INTO conversation_tags (conversation_id, tag_id) "
+            "SELECT ?, id FROM tags WHERE name = ? ON CONFLICT DO NOTHING",
+            (conversation_id, tag),
+        )
+
+
+# --- Search ---------------------------------------------------------------------------
+
+_TRIGRAM_LENGTH = 3
+_SNIPPET_TOKENS = 48
+_SNIPPET_CONTEXT = 24
+# Control characters stand in for the highlight tags until the text has been escaped.
+_OPEN, _CLOSE = "\x02", "\x03"
+
+
+def parse_query(query: str) -> list[str]:
+    """Split on whitespace; a "quoted phrase" stays together."""
+    terms = (quoted or word for quoted, word in re.findall(r'"([^"]+)"|(\S+)', query))
+    return [term.strip() for term in terms if term.strip()]
+
+
+def _highlight(snippet: str) -> str:
+    return html.escape(snippet).replace(_OPEN, "<mark>").replace(_CLOSE, "</mark>")
+
+
+def _plain_snippet(content: str, term: str) -> str:
+    """Build a snippet for terms that are too short for the trigram index."""
+    match = re.search(re.escape(term), content, re.IGNORECASE)
+    if match is None:
+        return _highlight(content[: 2 * _SNIPPET_CONTEXT])
+    start, end = match.span()
+    left, right = max(0, start - _SNIPPET_CONTEXT), end + _SNIPPET_CONTEXT
+    return _highlight(
+        ("…" if left else "")
+        + content[left:start]
+        + _OPEN
+        + content[start:end]
+        + _CLOSE
+        + content[end:right]
+        + ("…" if right < len(content) else "")
+    )
+
+
+def search_messages(
+    conn: sqlite3.Connection,
+    query: str,
+    *,
+    provider: str | None = None,
+    limit: int,
+    offset: int,
+) -> tuple[list[dict[str, Any]], int]:
+    """Find messages that contain every term of ``query``.
+
+    Terms of three or more characters use the FTS5 index. The trigram tokenizer cannot
+    match anything shorter, and two-character words are common in Chinese, so those fall
+    back to a substring scan.
+    """
+    terms = parse_query(query)
+    if not terms:
+        return [], 0
+    indexed = [term for term in terms if len(term) >= _TRIGRAM_LENGTH]
+    short = [term for term in terms if len(term) < _TRIGRAM_LENGTH]
+
+    clauses: list[str] = []
+    params: list[Any] = []
+    if indexed:
+        clauses.append("messages_fts MATCH ?")
+        params.append(" AND ".join('"' + term.replace('"', '""') + '"' for term in indexed))
+    for term in short:
+        clauses.append("m.content LIKE ? ESCAPE '\\'")
+        params.append("%" + re.sub(r"([\\%_])", r"\\\1", term) + "%")
+    if provider is not None:
+        clauses.append("c.provider = ?")
+        params.append(provider)
+
+    source = "messages m JOIN conversations c ON c.id = m.conversation_id"
+    snippet, order = "m.content", "m.created_at DESC, m.id DESC"
+    if indexed:
+        source = f"messages_fts JOIN {source} AND m.id = messages_fts.rowid"
+        snippet = f"snippet(messages_fts, 0, char(2), char(3), '…', {_SNIPPET_TOKENS})"
+        order = "messages_fts.rank, m.id DESC"
+    where = " AND ".join(clauses)
+
+    # Only fixed fragments are interpolated; every value is a bound parameter.
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM {source} WHERE {where}",  # noqa: S608
+        params,
+    ).fetchone()[0]
+    rows = conn.execute(
+        "SELECT m.id AS message_id, m.conversation_id, c.provider, c.title, c.workspace, "  # noqa: S608
+        f"m.role, m.kind, m.created_at, {snippet} AS snippet "
+        f"FROM {source} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+        [*params, limit, offset],
+    ).fetchall()
+    return [
+        {
+            **dict(row),
+            "snippet": _highlight(row["snippet"])
+            if indexed
+            else _plain_snippet(row["snippet"], short[0]),
+        }
+        for row in rows
+    ], total
+
+
+# --- Sync runs ------------------------------------------------------------------------
+
+
+@dataclass
+class SyncCounts:
+    seen: int = 0
+    created: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    marked_missing: int = 0
+    notes: list[str] = field(default_factory=list)
+
+
+def start_sync_run(conn: sqlite3.Connection, provider: str) -> int:
+    cursor = conn.execute(
+        "INSERT INTO sync_runs (provider, status, started_at) VALUES (?, 'running', ?)",
+        (provider, utc_now()),
+    )
+    return int(cursor.lastrowid or 0)
+
+
+def finish_sync_run(
+    conn: sqlite3.Connection, run_id: int, status: str, counts: SyncCounts
+) -> dict[str, Any]:
+    conn.execute(
+        "UPDATE sync_runs SET status = ?, finished_at = ?, seen = ?, created = ?, updated = ?, "
+        "unchanged = ?, marked_missing = ?, detail = ? WHERE id = ?",
+        (
+            status,
+            utc_now(),
+            counts.seen,
+            counts.created,
+            counts.updated,
+            counts.unchanged,
+            counts.marked_missing,
+            "\n".join(counts.notes) or None,
+            run_id,
+        ),
+    )
+    return dict(conn.execute("SELECT * FROM sync_runs WHERE id = ?", (run_id,)).fetchone())
+
+
+def last_successful_sync(conn: sqlite3.Connection, provider: str) -> datetime | None:
+    """When the last complete scan of ``provider`` started."""
+    row = conn.execute(
+        "SELECT MAX(started_at) AS at FROM sync_runs WHERE provider = ? AND status = 'success'",
+        (provider,),
+    ).fetchone()
+    return datetime.fromisoformat(row["at"]) if row["at"] else None

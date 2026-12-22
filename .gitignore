@@ -1,0 +1,32 @@
+# Chat data and vaults: never commit these
+*.db
+*.db-*
+*.sqlite*
+vault/
+AIChatVault/
+
+# Credentials and local settings
+config.local.toml
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+build/
+
+# Node
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Editors and operating systems
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

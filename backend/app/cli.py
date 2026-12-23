@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated
 
 import typer
@@ -11,6 +12,8 @@ from app.adapters import default_registry
 from app.config import ConfigError, ConfigStore
 from app.db import open_database, schema_version
 from app.services.sync import effective_paths, sync_providers
+
+_COUNTS = ("seen", "created", "updated", "unchanged", "marked_missing", "warnings")
 
 cli = typer.Typer(no_args_is_help=True, help="Local-first vault for AI chat history.")
 
@@ -60,12 +63,14 @@ def sync(
     finally:
         conn.close()
     for run in runs:
-        typer.echo(
-            f"{run['provider']}: {run['status']}, {run['created']} new, {run['updated']} updated, "
-            f"{run['unchanged']} unchanged, {run['marked_missing']} missing at source"
+        started, finished = (
+            datetime.fromisoformat(run[key]) for key in ("started_at", "finished_at")
         )
-        if run["detail"]:
-            typer.echo(f"  {run['detail']}")
+        counts = "  ".join(f"{key}={run[key]}" for key in _COUNTS)
+        seconds = (finished - started).total_seconds()
+        typer.echo(f"{run['provider']:<8} {run['status']:<8} {counts}  time={seconds:.1f}s")
+        for line in (run["detail"] or "").splitlines():
+            typer.echo(f"  - {line}")
     if any(run["status"] == "failed" for run in runs):
         raise typer.Exit(1)
 

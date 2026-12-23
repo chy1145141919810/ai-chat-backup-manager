@@ -7,9 +7,10 @@ from pathlib import Path
 import pytest
 
 from app.adapters import AdapterRegistry, default_registry
+from app.adapters.base import AdapterNotReadyError
 from app.config import ConfigStore, SourceConfig
 from app.db import repository
-from app.services.sync import sync_providers
+from app.services.sync import effective_paths, sync_providers
 
 
 @pytest.fixture
@@ -97,20 +98,47 @@ def test_adapter_failure_is_recorded(
     assert repository.last_successful_sync(conn, "mock") is not None
 
 
-def test_skeleton_adapters_and_disabled_sources_are_skipped(
-    conn: sqlite3.Connection, registry: AdapterRegistry, store: ConfigStore, tmp_path: Path
+def test_absent_and_disabled_sources_are_skipped(
+    conn: sqlite3.Connection, registry: AdapterRegistry, store: ConfigStore
 ) -> None:
-    store.update_sources(
-        {
-            "claude": SourceConfig(paths=[tmp_path]),
-            "mock": SourceConfig(enabled=False),
-        }
-    )
+    store.update_sources({"mock": SourceConfig(enabled=False)})
     results = sync_providers(conn, registry, store)
     assert {r["provider"]: r["status"] for r in results} == dict.fromkeys(
         ("claude", "chatgpt", "gemini", "mock"), "skipped"
     )
-    assert "not implemented" in results[0]["detail"]
+    assert results[0]["detail"] == "No source directory found"
+
+
+@pytest.mark.parametrize("provider", ["claude", "chatgpt", "gemini"])
+def test_a_wrong_path_is_reported_instead_of_flagging_everything(
+    conn: sqlite3.Connection,
+    registry: AdapterRegistry,
+    store: ConfigStore,
+    tmp_path: Path,
+    provider: str,
+) -> None:
+    store.update_sources({provider: SourceConfig(paths=[tmp_path])})
+    result = sync_providers(conn, registry, store, [provider])[0]
+    assert (result["status"], result["warnings"]) == ("partial", 1)
+
+
+def test_the_same_directory_is_read_only_once(tmp_path: Path, registry: AdapterRegistry) -> None:
+    folder = tmp_path / "data"
+    folder.mkdir()
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(folder, target_is_directory=True)
+    except OSError:
+        link = folder / ".." / "data"  # creating links needs a privilege on Windows
+    source = SourceConfig(paths=[folder, link])
+    assert len(source.paths) == 2
+    assert effective_paths(registry.get("claude"), source) == [folder]
+
+
+def test_exports_are_not_supported_yet(registry: AdapterRegistry, tmp_path: Path) -> None:
+    for provider in ("claude", "chatgpt", "gemini"):
+        with pytest.raises(AdapterNotReadyError):
+            registry.get(provider).parse_web_export(tmp_path)
 
 
 def test_mock_adapter_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:

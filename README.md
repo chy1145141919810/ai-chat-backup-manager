@@ -4,14 +4,15 @@
 
 *A local-first, append-only vault for your Claude, ChatGPT and Gemini chat history.*
 
-> **当前状态：M0（开发中）。** 存储层、API 和测试基建已经可用。Claude、ChatGPT、Gemini 的
-> Adapter 目前只是骨架，还不能导入真实聊天记录。
+> **当前状态：M1（开发中）。** 已支持增量备份 Codex、Claude Code 和 Antigravity 的本地会话。
+> 网页版导出文件的导入和正式界面还没有实现。
 
 ## 设计原则
 
 - **数据留在本地。** 后端只监听 `127.0.0.1`，不上传任何内容。
 - **只增不删。** 源端的对话消失后，保险库只会把它标记为 `source_missing`，内容完整保留。
   数据库触发器会拒绝删除对话、消息和附件记录。
+- **对源数据只读。** 同步不会修改源目录，也不会在里面留下文件。
 - **不碰凭据。** `auth.json`、`.credentials.json`、`.env`、私钥等文件不会被读取。
 - **分享前可脱敏。** 生成续聊内容时，默认遮盖 API Key、Token 和本机绝对路径。脱敏基于规则匹配，
   不能保证找出所有敏感信息，分享前请自己再检查一遍。
@@ -52,6 +53,18 @@ npm run dev
 设置环境变量 `AI_CHAT_ENABLE_MOCK=1` 后会多出一个 `mock` 来源。把它的路径指向
 `backend/tests/fixtures/mock_source` 的绝对路径（见下方配置），再运行
 `aicbm sync --provider mock`，就能得到两段虚构的对话。
+
+## 支持的数据源
+
+| 来源 | 读取的文件 |
+| --- | --- |
+| `chatgpt` | Codex 的 `sessions/` 和 `archived_sessions/`，包括 `.jsonl.zst` |
+| `claude` | Claude Code 的 `projects/**/*.jsonl`，子代理会话单独成为一段对话 |
+| `gemini` | Antigravity 的 `brain/<对话 ID>/`，包括产物文件的元数据 |
+
+目前只备份文字内容。图片只留下 `[image]` 占位，附件只记录文件名、大小等元数据，不复制文件本身。
+
+首次同步需要解析全部历史，数据多时可能要几分钟。之后只读取有变化的会话。
 
 ## 命令行
 

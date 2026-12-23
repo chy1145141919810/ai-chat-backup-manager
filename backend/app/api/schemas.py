@@ -122,6 +122,7 @@ class SyncRun(BaseModel):
     updated: int
     unchanged: int
     marked_missing: int
+    warnings: int
     detail: str | None
 
 

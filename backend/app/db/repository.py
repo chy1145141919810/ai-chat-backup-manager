@@ -213,6 +213,28 @@ def _merge_messages(
 def _upsert_attachments(
     conn: sqlite3.Connection, message_id: int, attachments: Iterable[CanonicalAttachment]
 ) -> None:
+    attachments = list(attachments)
+    # An attachment without a fixed place, such as an artifact shown at the end of a
+    # conversation, moves along with its message instead of being recorded twice.
+    conn.executemany(
+        """
+        UPDATE attachments SET message_id = :message_id
+        WHERE external_id = :external_id AND source_path = :source_path
+          AND message_id != :message_id
+          AND message_id IN (
+              SELECT id FROM messages WHERE conversation_id =
+                  (SELECT conversation_id FROM messages WHERE id = :message_id)
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM attachments
+              WHERE message_id = :message_id AND external_id = :external_id
+          )
+        """,
+        [
+            {"message_id": message_id, "external_id": a.external_id, "source_path": a.source_path}
+            for a in attachments
+        ],
+    )
     conn.executemany(
         """
         INSERT INTO attachments (
@@ -234,14 +256,18 @@ def _upsert_attachments(
 # --- Source presence ------------------------------------------------------------------
 
 
-def confirm_present(conn: sqlite3.Connection, provider: str, external_id: str) -> bool:
-    """Record that a conversation still exists at its source. False if it is not archived."""
-    cursor = conn.execute(
+def known_external_ids(conn: sqlite3.Connection, provider: str) -> set[str]:
+    rows = conn.execute("SELECT external_id FROM conversations WHERE provider = ?", (provider,))
+    return {row["external_id"] for row in rows}
+
+
+def confirm_present(conn: sqlite3.Connection, provider: str, external_id: str) -> None:
+    """Record that a conversation still exists at its source."""
+    conn.execute(
         "UPDATE conversations SET source_missing = 0, missing_since = NULL, last_synced_at = ? "
         "WHERE provider = ? AND external_id = ?",
         (utc_now(), provider, external_id),
     )
-    return cursor.rowcount > 0
 
 
 def mark_missing_sources(
@@ -496,6 +522,7 @@ class SyncCounts:
     updated: int = 0
     unchanged: int = 0
     marked_missing: int = 0
+    warnings: int = 0
     notes: list[str] = field(default_factory=list)
 
 
@@ -512,7 +539,7 @@ def finish_sync_run(
 ) -> dict[str, Any]:
     conn.execute(
         "UPDATE sync_runs SET status = ?, finished_at = ?, seen = ?, created = ?, updated = ?, "
-        "unchanged = ?, marked_missing = ?, detail = ? WHERE id = ?",
+        "unchanged = ?, marked_missing = ?, warnings = ?, detail = ? WHERE id = ?",
         (
             status,
             utc_now(),
@@ -521,6 +548,7 @@ def finish_sync_run(
             counts.updated,
             counts.unchanged,
             counts.marked_missing,
+            counts.warnings,
             "\n".join(counts.notes) or None,
             run_id,
         ),

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import sqlite3
 from collections import Counter
 from collections.abc import Sequence
@@ -28,10 +29,15 @@ _MAX_NOTES = 50
 
 
 def effective_paths(adapter: BaseProviderAdapter, source: SourceConfig) -> list[Path]:
-    """The user's own paths if there are any, otherwise the detected ones that exist."""
-    if source.paths:
-        return source.paths
-    return [found.path for found in adapter.detect_default_paths() if found.exists]
+    """The user's own paths if there are any, otherwise the detected ones that exist.
+
+    Two paths can lead to one directory, for example through a link. It is read only once.
+    """
+    paths = source.paths or [found.path for found in adapter.detect_default_paths() if found.exists]
+    unique: dict[str, Path] = {}
+    for path in paths:
+        unique.setdefault(os.path.normcase(os.path.realpath(path)), path)
+    return list(unique.values())
 
 
 def without_sensitive_files(conversation: CanonicalConversation) -> CanonicalConversation:
@@ -121,6 +127,7 @@ def _scan(
     if unknown:
         counts.notes.append(f"{len(unknown)} conversations could not be read in full")
     if counts.notes:
+        counts.warnings = max(counts.warnings, len(counts.notes))
         return "partial"
     with transaction(conn):
         counts.marked_missing = repository.mark_missing_sources(conn, adapter.provider_id, outcomes)
@@ -137,15 +144,20 @@ def _consume(
 ) -> set[str]:
     """Store one scan. Returns ids reported as unchanged that the vault does not have."""
     provider = adapter.provider_id
+    known = repository.known_external_ids(conn, provider)
     unknown: set[str] = set()
+    present: list[str] = []
+    warnings: set[str] = set()
     for event in adapter.scan_incremental(paths, since):
         if isinstance(event, ScanWarning):
             note = redact_text(event.message)
+            warnings.add(note)
             if note not in counts.notes and len(counts.notes) < _MAX_NOTES:
                 counts.notes.append(note)
             continue
         if isinstance(event, UnchangedConversation):
-            if repository.confirm_present(conn, provider, event.external_id):
+            if event.external_id in known:
+                present.append(event.external_id)
                 outcomes.setdefault(event.external_id, "unchanged")
             else:
                 unknown.add(event.external_id)
@@ -158,4 +170,8 @@ def _consume(
             )
         if outcomes.get(event.external_id, "unchanged") == "unchanged":
             outcomes[event.external_id] = outcome
+    with transaction(conn):
+        for external_id in present:
+            repository.confirm_present(conn, provider, external_id)
+    counts.warnings = max(counts.warnings, len(warnings))
     return unknown

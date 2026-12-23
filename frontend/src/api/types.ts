@@ -126,6 +126,7 @@ export interface SyncRun {
   updated: number;
   unchanged: number;
   marked_missing: number;
+  warnings: number;
   detail: string | null;
 }
 

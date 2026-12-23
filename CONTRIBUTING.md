@@ -41,4 +41,7 @@ npm run build
 3. `scan_incremental()` 必须报告源端现有的每一段对话。没有变化的用 `UnchangedConversation`，
    读取失败的用 `ScanWarning`。没有被报告的对话会被标记为源端已消失，只要出现过
    `ScanWarning`，这次同步就不会标记任何对话。
-4. `external_id` 必须稳定，否则重复同步会产生重复数据。
+4. 跳过未变化的会话时，给出的 `external_id` 必须与完整解析时的一致，否则每次都会触发全量扫描。
+5. 读取本地文件时使用 `backend/app/adapters/local_files.py` 里的函数，它们处理了坏行、压缩文件和
+   SQLite 只读访问。警告信息里不能包含对话内容。
+6. `external_id` 必须稳定，否则重复同步会产生重复数据。

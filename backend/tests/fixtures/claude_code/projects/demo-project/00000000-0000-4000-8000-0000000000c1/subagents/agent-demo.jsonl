@@ -1,0 +1,2 @@
+{"type": "user", "uuid": "s1", "sessionId": "00000000-0000-4000-8000-0000000000c1", "timestamp": "2026-04-01T10:00:06.000Z", "cwd": "/work/site", "gitBranch": "dev", "isSidechain": true, "message": {"role": "user", "content": "Subagent task"}}
+{"type": "assistant", "uuid": "s2", "sessionId": "00000000-0000-4000-8000-0000000000c1", "timestamp": "2026-04-01T10:00:07.000Z", "cwd": "/work/site", "gitBranch": "dev", "isSidechain": true, "message": {"role": "assistant", "content": [{"type": "text", "text": "Subagent answer"}], "id": "msg_9", "model": "demo-claude"}}

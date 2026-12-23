@@ -7,7 +7,7 @@ import { ReaderPane } from './components/ReaderPane';
 import { SourcesSettingsModal } from './components/SourcesSettingsModal';
 import { TopGlobalBar } from './components/TopGlobalBar';
 import { WebImportModal } from './components/WebImportModal';
-import { activeFilters, INITIAL_FILTERS, type Filters } from './lib/filters';
+import { activeFilters, INITIAL_FILTERS, toQuery, type Filters } from './lib/filters';
 import { PROVIDERS } from './lib/format';
 import { errorMessage, useAsync } from './lib/hooks';
 
@@ -78,7 +78,31 @@ export default function App() {
   const [version, setVersion] = useState(0);
   /** Raised after an edit, which only changes the counts. */
   const [edits, setEdits] = useState(0);
-  const { data: stats, error: statsError } = useAsync(getStats, version + edits);
+  const loadStats = useCallback(
+    (signal: AbortSignal) => getStats(toQuery(filters), signal),
+    [filters],
+  );
+  const {
+    data: stats,
+    error: statsError,
+    loading: statsLoading,
+  } = useAsync(loadStats, version + edits);
+  /** Set until it is known whether the workspace and the tag exist on the new platform. */
+  const [platformChanged, setPlatformChanged] = useState(false);
+  if (platformChanged && stats && !statsLoading) {
+    setPlatformChanged(false);
+    const { workspace, tag } = filters;
+    const noWorkspace =
+      workspace && !stats.top_workspaces.some((count) => count.workspace === workspace);
+    const noTag = tag && !stats.tags.some((count) => count.name === tag);
+    if (noWorkspace || noTag) {
+      setFilters({
+        ...filters,
+        workspace: noWorkspace ? undefined : workspace,
+        tag: noTag ? undefined : tag,
+      });
+    }
+  }
 
   useEffect(() => {
     const restore = () => setSelection(selectionFromUrl());
@@ -95,10 +119,10 @@ export default function App() {
     window.history.pushState(null, '', '/');
     setSelection(undefined);
   };
-  const change = useCallback(
-    (update: Partial<Filters>) => setFilters((current) => ({ ...current, ...update })),
-    [],
-  );
+  const change = useCallback((update: Partial<Filters>) => {
+    setFilters((current) => ({ ...current, ...update }));
+    if ('provider' in update) setPlatformChanged(true);
+  }, []);
   const onEdited = useCallback((conversation: ConversationDetail) => {
     setEdited((current) => new Map(current).set(conversation.id, conversation));
     setEdits((count) => count + 1);

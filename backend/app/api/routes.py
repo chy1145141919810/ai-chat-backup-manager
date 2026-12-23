@@ -40,9 +40,24 @@ def get_connection(request: Request) -> Iterator[sqlite3.Connection]:
         conn.close()
 
 
+def get_filters(
+    provider: str | None = None,
+    workspace: str | None = None,
+    tag: str | None = None,
+    starred: bool | None = None,
+    source_missing: bool | None = None,
+    hide_empty: bool = False,
+    hide_internal: bool = False,
+) -> repository.ConversationFilter:
+    return repository.ConversationFilter(
+        provider, workspace, tag, starred, source_missing, hide_empty, hide_internal
+    )
+
+
 Store = Annotated[ConfigStore, Depends(get_store)]
 Registry = Annotated[AdapterRegistry, Depends(get_registry)]
 Connection = Annotated[sqlite3.Connection, Depends(get_connection)]
+Filters = Annotated[repository.ConversationFilter, Depends(get_filters)]
 Limit = Annotated[int, Query(ge=1, le=200)]
 Offset = Annotated[int, Query(ge=0)]
 
@@ -66,25 +81,18 @@ def health(conn: Connection) -> schemas.Health:
 
 
 @router.get("/stats", response_model=schemas.Stats)
-def stats(request: Request, conn: Connection) -> dict[str, Any]:
-    return {"vault_dir": request.app.state.database_path.parent, **repository.vault_stats(conn)}
+def stats(request: Request, conn: Connection, filters: Filters) -> dict[str, Any]:
+    counts = repository.vault_stats(conn, filters)
+    return {"vault_dir": request.app.state.database_path.parent, **counts}
 
 
 @router.get("/conversations", response_model=schemas.ConversationPage)
 def list_conversations(
     conn: Connection,
-    provider: str | None = None,
-    workspace: str | None = None,
-    tag: str | None = None,
-    starred: bool | None = None,
-    source_missing: bool | None = None,
-    hide_empty: bool = False,
+    filters: Filters,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> dict[str, Any]:
-    filters = repository.ConversationFilter(
-        provider, workspace, tag, starred, source_missing, hide_empty
-    )
     items, total = repository.list_conversations(conn, filters, limit=limit, offset=offset)
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
@@ -112,11 +120,7 @@ def update_conversation(
 def search(
     conn: Connection,
     q: Annotated[str, Query(min_length=1, max_length=500)],
-    provider: str | None = None,
-    workspace: str | None = None,
-    tag: str | None = None,
-    starred: bool | None = None,
-    source_missing: bool | None = None,
+    filters: Filters,
     include_tools: bool = True,
     limit: Limit = 20,
     offset: Offset = 0,
@@ -124,7 +128,7 @@ def search(
     items, total = repository.search_messages(
         conn,
         q,
-        filters=repository.ConversationFilter(provider, workspace, tag, starred, source_missing),
+        filters=filters,
         include_tools=include_tools,
         limit=limit,
         offset=offset,

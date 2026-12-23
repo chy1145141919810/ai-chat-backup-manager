@@ -29,11 +29,11 @@ from app.adapters.base import (
     UnchangedConversation,
 )
 from app.security import is_sensitive_path
+from app.titles import shorten
 
 logger = logging.getLogger(__name__)
 
 _CHUNK = 1 << 18
-TITLE_LENGTH = 80
 
 
 # --- Files ----------------------------------------------------------------------------
@@ -176,7 +176,7 @@ def optional_text(value: Any) -> str | None:
 
 
 def make_title(value: Any) -> str | None:
-    return " ".join(clean_text(value).split())[:TITLE_LENGTH].strip() or None
+    return shorten(clean_text(value))
 
 
 def to_json(value: Any) -> str:

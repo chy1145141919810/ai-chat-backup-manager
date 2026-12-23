@@ -67,6 +67,25 @@ export function formatTime(value: Timestamp | null): string {
 export const shortenHome = (path: string) =>
   path.replace(/^(?:[A-Za-z]:[\\/]Users[\\/][^\\/]+|\/(?:home|Users)\/[^/]+)/i, '~');
 
+const folders = (path: string) => path.split(/[\\/]+/).filter(Boolean);
+
 /** The last folder of a workspace path. */
-export const workspaceName = (path: string) =>
-  path.split(/[\\/]+/).filter(Boolean).at(-1) ?? path;
+export const workspaceName = (path: string) => folders(path).at(-1) ?? path;
+
+/** Names for a list of workspaces, with as many parent folders as it takes to tell them apart. */
+export function workspaceLabels(paths: string[]): Map<string, string> {
+  const label = (path: string, depth: number) => folders(path).slice(-depth).join('/') || path;
+  return new Map(
+    paths.map((path) => {
+      let depth = 1;
+      const isShared = () =>
+        paths.some(
+          (other) =>
+            other !== path &&
+            label(other, depth).toLowerCase() === label(path, depth).toLowerCase(),
+        );
+      while (depth < folders(path).length && isShared()) depth += 1;
+      return [path, label(path, depth)];
+    }),
+  );
+}

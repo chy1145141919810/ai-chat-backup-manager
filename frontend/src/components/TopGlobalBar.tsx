@@ -26,10 +26,20 @@ export function TopGlobalBar({
   const failed = runs.some((run) => run.status === 'failed');
   const warnings = runs.reduce((sum, run) => sum + run.warnings, 0);
   const attention = failed || warnings > 0;
+  const hidden = stats ? stats.total_conversations - stats.view_counts.all : 0;
   const summary = stats
-    ? `已保护 ${formatCount(stats.total_conversations)} 条对话 · ` +
+    ? `已保护 ${formatCount(stats.total_conversations)} 条对话` +
+      (hidden > 0 ? `（列表显示 ${formatCount(stats.view_counts.all)}）` : '') +
+      ' · ' +
       (stats.last_sync_at ? `${formatTime(stats.last_sync_at)} 同步` : '尚未同步')
     : '正在读取保险库…';
+  const explanation = stats
+    ? `保险库共 ${formatCount(stats.total_conversations)} 条对话` +
+      (hidden > 0
+        ? `，列表显示 ${formatCount(stats.view_counts.all)} 条。另外 ${formatCount(hidden)} 条是空对话或内部对话，` +
+          '同样已备份，勾选「显示空/内部对话」即可查看。'
+        : '，全部显示在列表中。')
+    : undefined;
   const dot = syncing ? 'bg-link animate-pulse' : attention ? 'bg-warning' : 'bg-success';
   const pill =
     'border-border bg-card text-muted inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs';
@@ -51,7 +61,7 @@ export function TopGlobalBar({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {attention && !syncing ? (
-          <button type="button" className={pill} onClick={onShowWarnings}>
+          <button type="button" className={pill} title={explanation} onClick={onShowWarnings}>
             <span aria-hidden className={`size-2 rounded-full ${dot}`} />
             {summary} ·{' '}
             <span className="text-warning-text">
@@ -59,7 +69,7 @@ export function TopGlobalBar({
             </span>
           </button>
         ) : (
-          <span role="status" className={pill}>
+          <span role="status" className={pill} title={explanation}>
             <span aria-hidden className={`size-2 rounded-full ${dot}`} />
             {syncing ? '正在同步…' : summary}
           </span>

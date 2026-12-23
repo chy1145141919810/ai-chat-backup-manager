@@ -28,6 +28,12 @@ export interface WorkspaceCount {
   non_empty: number;
 }
 
+export interface ViewCounts {
+  all: number;
+  starred: number;
+  source_missing: number;
+}
+
 export interface TagCount {
   name: string;
   count: number;
@@ -41,6 +47,8 @@ export interface Stats {
   starred_count: number;
   /** Conversations whose source has disappeared. */
   tombstone_count: number;
+  /** Like the totals, without the conversations that `hide_empty` and `hide_internal` hide. */
+  view_counts: ViewCounts;
   provider_counts: ProviderCount[];
   top_workspaces: WorkspaceCount[];
   tags: TagCount[];
@@ -105,18 +113,19 @@ export interface ConversationPage {
   offset: number;
 }
 
-/** Filters shared by GET /conversations and GET /search. */
+/** Filters shared by GET /conversations, GET /search and GET /stats. */
 export interface ConversationFilters {
   provider?: ProviderId;
   workspace?: string;
   tag?: string;
   starred?: boolean;
   source_missing?: boolean;
+  hide_empty?: boolean;
+  hide_internal?: boolean;
 }
 
 /** Query parameters of GET /conversations. */
 export interface ConversationQuery extends ConversationFilters {
-  hide_empty?: boolean;
   limit?: number;
   offset?: number;
 }

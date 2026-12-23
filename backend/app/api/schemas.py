@@ -56,6 +56,12 @@ class TagCount(BaseModel):
     count: int
 
 
+class ViewCounts(BaseModel):
+    all: int
+    starred: int
+    source_missing: int
+
+
 class Stats(BaseModel):
     vault_dir: Path
     total_conversations: int
@@ -63,6 +69,7 @@ class Stats(BaseModel):
     total_messages: int
     starred_count: int
     tombstone_count: int = Field(description="Conversations whose source has disappeared")
+    view_counts: ViewCounts = Field(description="Like the totals, without hidden conversations")
     provider_counts: list[ProviderCount]
     top_workspaces: list[WorkspaceCount]
     tags: list[TagCount]

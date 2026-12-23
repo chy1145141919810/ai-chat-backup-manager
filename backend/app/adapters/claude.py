@@ -23,7 +23,6 @@ from app.adapters.local_files import (
     as_dict,
     blocks_text,
     clean_text,
-    make_title,
     missing_folders,
     optional_text,
     parse_time,
@@ -32,6 +31,7 @@ from app.adapters.local_files import (
     to_json,
     walk_files,
 )
+from app.titles import fallback_title, prompt_title
 
 _UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 
@@ -95,6 +95,7 @@ def _parse(file: Path, project: str, external_id: str | None) -> CanonicalConver
     workspace: str | None = None
     branch: str | None = None
     title: str | None = None
+    spare_title: str | None = None
     model: str | None = None
     first_time: datetime | None = None
     last_time: datetime | None = None
@@ -161,7 +162,8 @@ def _parse(file: Path, project: str, external_id: str | None) -> CanonicalConver
             else:
                 text = blocks_text(block)
                 if block_type == "text":
-                    title = title or make_title(text)
+                    title = title or prompt_title(text)
+                    spare_title = spare_title or fallback_title(text)
                 log.add(block_id, "user", text, created_at=at, metadata=metadata)
 
     details = {"git_branch": branch, "skipped_lines": stats.bad_lines}
@@ -169,7 +171,7 @@ def _parse(file: Path, project: str, external_id: str | None) -> CanonicalConver
         details["parent_session_id"] = external_id.split(":")[0]
     return CanonicalConversation(
         external_id=external_id or session or file.stem,
-        title=title,
+        title=title or spare_title,
         workspace=workspace or clean_text(project),
         model=model,
         source_path=clean_text(str(file)),

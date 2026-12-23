@@ -1,10 +1,20 @@
-import { useCallback, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from 'react';
 import { exportUrl, getConversation, updateConversation } from '../api/client';
 import type { ConversationDetail, ConversationUpdate } from '../api/types';
 import { formatCount, formatFullTime, providerName, UNTITLED, workspaceName } from '../lib/format';
 import { errorMessage, useAsync } from '../lib/hooks';
+import { contains, toItems, type StepMode } from '../lib/steps';
 import { ContinueContextModal } from './ContinueContextModal';
 import { MessageItem } from './MessageItem';
+import { StepGroup } from './StepGroup';
 import { Notice, ProviderDot, Skeleton, WebBadge } from './common';
 
 /** Long sessions hold thousands of messages, so only a part is rendered at a time. */
@@ -80,25 +90,88 @@ function ExportMenu({ id }: { id: number }) {
   );
 }
 
+const MODES: [StepMode, string][] = [
+  ['collapsed', '折叠'],
+  ['hidden', '隐藏'],
+  ['expanded', '展开'],
+];
+
+function StepSwitch({ mode, onChange }: { mode: StepMode; onChange: (mode: StepMode) => void }) {
+  return (
+    <div
+      role="group"
+      aria-label="思考与工具过程"
+      title="思考、工具调用和系统消息的显示方式，不影响备份与导出"
+      className="border-border text-muted flex items-center gap-0.5 rounded-md border p-0.5 text-xs"
+    >
+      <span className="px-1.5">过程</span>
+      {MODES.map(([value, name]) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={mode === value}
+          onClick={() => onChange(value)}
+          className={`rounded px-2 py-1 ${
+            mode === value ? 'bg-accent text-foreground font-semibold' : 'hover:text-foreground'
+          }`}
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A message of the user or the assistant and where it is on the screen. */
+interface Anchor {
+  id: number;
+  top: number;
+}
+
+/** The first such message in view. It exists in every mode, unlike the steps around it. */
+function spokenInView(scroller: HTMLElement | null): Anchor | undefined {
+  if (!scroller || scroller.scrollTop === 0) return undefined;
+  const { top } = scroller.getBoundingClientRect();
+  const spoken = [...scroller.querySelectorAll<HTMLElement>('[data-spoken]')];
+  const found = spoken.find((e) => e.getBoundingClientRect().bottom > top) ?? spoken.at(-1);
+  return found && { id: Number(found.dataset.spoken), top: found.getBoundingClientRect().top };
+}
+
 function MessageStream({
+  scroller,
   conversation,
+  mode,
   messageId,
+  anchor,
 }: {
+  scroller: RefObject<HTMLDivElement | null>;
   conversation: ConversationDetail;
+  mode: StepMode;
   messageId: number | undefined;
+  /** Where to continue reading after the mode was changed. */
+  anchor: Anchor | undefined;
 }) {
   const { messages, provider, origin } = conversation;
-  const target = messages.findIndex((message) => message.id === messageId);
+  const assistant = providerName(provider, origin);
+  const items = useMemo(() => toItems(messages, mode, messageId), [messages, mode, messageId]);
+  const target = items.findIndex((item) => contains(item, anchor?.id ?? messageId));
   const [start, setStart] = useState(Math.max(0, target - 10));
   const [end, setEnd] = useState(Math.max(0, target - 10) + WINDOW);
-  const remaining = messages.length - end;
+  const remaining = items.length - end;
+  useEffect(() => {
+    const element = anchor && scroller.current?.querySelector(`[data-spoken="${anchor.id}"]`);
+    if (element) scroller.current?.scrollBy(0, element.getBoundingClientRect().top - anchor.top);
+  }, [scroller, anchor]);
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+    <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-[860px] flex-col gap-3.5 px-4 py-5 sm:px-6">
         {messages.length === 0 && (
           <Notice title="这段对话没有可读的消息">
             Codex 子代理线程有时只包含加密内容，因此没有可以备份的文字。
           </Notice>
+        )}
+        {messages.length > 0 && items.length === 0 && (
+          <Notice title="这段对话只有内部过程">把上方的「过程」切换为「折叠」即可查看</Notice>
         )}
         {start > 0 && (
           <button
@@ -106,28 +179,37 @@ function MessageStream({
             className="btn"
             onClick={() => setStart(Math.max(0, start - WINDOW))}
           >
-            显示更早的消息（还有 {formatCount(start)}）
+            显示更早的内容（还有 {formatCount(start)} 项）
           </button>
         )}
-        {messages.slice(start, end).map((message) => (
-          <MessageItem
-            key={message.id}
-            message={message}
-            assistant={providerName(provider, origin)}
-            highlighted={message.id === messageId}
-          />
-        ))}
+        {items.slice(start, end).map((item) =>
+          item.type === 'message' ? (
+            <MessageItem
+              key={item.message.id}
+              message={item.message}
+              assistant={assistant}
+              highlighted={item.message.id === messageId}
+            />
+          ) : (
+            <StepGroup
+              key={item.messages[0].id}
+              messages={item.messages}
+              assistant={assistant}
+              targetId={contains(item, messageId) ? messageId : undefined}
+            />
+          ),
+        )}
         {remaining > 0 && (
           <div className="flex gap-2">
             <button type="button" className="btn flex-1" onClick={() => setEnd(end + WINDOW)}>
-              显示后续消息（还有 {formatCount(remaining)}）
+              显示后续内容（还有 {formatCount(remaining)} 项）
             </button>
             <button
               type="button"
               className="btn"
               onClick={() => {
-                setStart(Math.max(0, messages.length - WINDOW));
-                setEnd(messages.length);
+                setStart(Math.max(0, items.length - WINDOW));
+                setEnd(items.length);
               }}
             >
               跳到最后
@@ -143,15 +225,21 @@ function Reader({
   id,
   messageId,
   version,
+  mode,
+  onMode,
   onEdited,
   onBack,
 }: {
   id: number;
   messageId: number | undefined;
   version: number;
+  mode: StepMode;
+  onMode: (mode: StepMode) => void;
   onEdited: (conversation: ConversationDetail) => void;
   onBack: () => void;
 }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = useState<{ messageId?: number; at?: Anchor }>({});
   const load = useCallback((signal: AbortSignal) => getConversation(id, signal), [id]);
   const { data, error } = useAsync(load, version);
   const [saved, setSaved] = useState<Pick<ConversationDetail, 'starred' | 'tags'>>();
@@ -227,6 +315,13 @@ function Reader({
           {saveError && <p className="text-error text-xs">保存失败：{saveError}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
+          <StepSwitch
+            mode={mode}
+            onChange={(next) => {
+              setAnchor({ messageId, at: spokenInView(scroller.current) });
+              onMode(next);
+            }}
+          />
           <button
             type="button"
             className="btn"
@@ -241,7 +336,14 @@ function Reader({
           </button>
         </div>
       </header>
-      <MessageStream key={messageId} conversation={conversation} messageId={messageId} />
+      <MessageStream
+        key={`${mode}-${messageId}`}
+        scroller={scroller}
+        conversation={conversation}
+        mode={mode}
+        messageId={messageId}
+        anchor={anchor.messageId === messageId ? anchor.at : undefined}
+      />
       {packing && <ContinueContextModal id={id} onClose={() => setPacking(false)} />}
     </>
   );
@@ -259,12 +361,13 @@ export function ReaderPane({
   onBack: () => void;
   className: string;
 }) {
+  const [mode, setMode] = useState<StepMode>('collapsed');
   return (
     <main className={`bg-background min-w-0 flex-1 flex-col ${className}`}>
       {id === undefined ? (
         <Notice title="选择一段对话开始阅读">左侧可以按平台、工作区和标签筛选</Notice>
       ) : (
-        <Reader key={id} id={id} {...props} />
+        <Reader key={id} id={id} mode={mode} onMode={setMode} {...props} />
       )}
     </main>
   );

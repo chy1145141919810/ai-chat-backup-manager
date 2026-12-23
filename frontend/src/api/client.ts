@@ -2,6 +2,7 @@ import type {
   ContextRequest,
   ContextResponse,
   ConversationDetail,
+  ConversationFilters,
   ConversationPage,
   ConversationQuery,
   ConversationUpdate,
@@ -60,7 +61,8 @@ function queryString(params: object): string {
   return search.toString();
 }
 
-export const getStats = (signal?: AbortSignal) => request<Stats>('/stats', { signal });
+export const getStats = (filters: ConversationFilters, signal?: AbortSignal) =>
+  request<Stats>(`/stats?${queryString(filters)}`, { signal });
 
 export const listConversations = (query: ConversationQuery, signal?: AbortSignal) =>
   request<ConversationPage>(`/conversations?${queryString(query)}`, { signal });

@@ -14,6 +14,11 @@ First public version.
 ### Use
 
 - Web interface with three panes, light and dark themes, stars, tags and filters.
+- Thinking and tool calls are summed up in one line and can be hidden or expanded.
+- Empty and internal conversations (subagents, Codex approval reviews) stay in the vault but are
+  hidden from the list by default.
+- Titles of Claude Code sessions skip the markup that the application adds to prompts. Titles
+  that are already in the vault are corrected once, from the archived messages.
 - Full-text search in Chinese and English, including two-character words.
 - Export as Markdown or JSON, and a context packer that masks secrets and local paths.
 

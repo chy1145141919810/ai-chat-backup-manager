@@ -114,7 +114,7 @@ def test_existing_messages_are_indexed_by_the_migration(tmp_path: Path) -> None:
     store(conn, "a", "迁移之前的消息", "english only")
     conn.close()
     conn = connect(path)
-    assert migrate(conn) == 3
+    assert migrate(conn) == 4
     assert hits(conn, "迁移") == ["迁移之前的消息"]
     store(conn, "a", "迁移之后改写")
     assert hits(conn, "之前") == []
@@ -161,6 +161,7 @@ def test_stats_of_an_empty_vault(client: TestClient, tmp_path: Path) -> None:
         "total_messages": 0,
         "starred_count": 0,
         "tombstone_count": 0,
+        "view_counts": {"all": 0, "starred": 0, "source_missing": 0},
         "provider_counts": [],
         "top_workspaces": [],
         "tags": [],

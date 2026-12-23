@@ -11,6 +11,7 @@ from importlib import resources
 from pathlib import Path
 
 from app.db.cjk import cjk_bigrams
+from app.titles import fallback_title, prompt_title
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,8 @@ def connect(path: Path) -> sqlite3.Connection:
     conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=10)
     conn.row_factory = sqlite3.Row
     conn.create_function("cjk_bigrams", 1, cjk_bigrams, deterministic=True)  # used by triggers
+    conn.create_function("prompt_title", 1, prompt_title, deterministic=True)  # and migrations
+    conn.create_function("fallback_title", 1, fallback_title, deterministic=True)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")  # safe against corruption in WAL mode

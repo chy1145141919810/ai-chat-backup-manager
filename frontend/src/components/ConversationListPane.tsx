@@ -231,7 +231,7 @@ export function ConversationListPane({
   const loadList = useCallback(
     (offset: number, signal?: AbortSignal) =>
       listConversations(
-        { ...toQuery(filters), hide_empty: !filters.showEmpty, limit: PAGE_SIZE, offset },
+        { ...toQuery(filters), limit: PAGE_SIZE, offset },
         signal,
       ),
     [filters],
@@ -281,7 +281,18 @@ export function ConversationListPane({
             />
             仅看源端已删
           </label>
-          {query ? (
+          <label
+            className="flex items-center gap-1"
+            title="空对话没有可读的消息；内部对话由应用自己发起，例如子代理和 Codex 的审批检查"
+          >
+            <input
+              type="checkbox"
+              checked={filters.showHidden}
+              onChange={(event) => onChange({ showHidden: event.target.checked })}
+            />
+            显示空/内部对话
+          </label>
+          {query && (
             <label className="flex items-center gap-1">
               <input
                 type="checkbox"
@@ -290,21 +301,13 @@ export function ConversationListPane({
               />
               包含工具输出
             </label>
-          ) : (
-            <label className="flex items-center gap-1">
-              <input
-                type="checkbox"
-                checked={filters.showEmpty}
-                onChange={(event) => onChange({ showEmpty: event.target.checked })}
-              />
-              显示空对话
-            </label>
           )}
         </div>
         {narrowed.length > 0 && (
           <button
             type="button"
             className="badge"
+            title={filters.workspace}
             onClick={() => onChange({ workspace: undefined, tag: undefined })}
           >
             <span className="truncate">{narrowed.join(' · ')}</span>

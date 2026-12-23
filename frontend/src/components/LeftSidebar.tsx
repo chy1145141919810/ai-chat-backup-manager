@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { ProviderId, Stats } from '../api/types';
 import type { Filters, View } from '../lib/filters';
-import { formatCount, PROVIDERS, workspaceName } from '../lib/format';
+import { formatCount, PROVIDERS, workspaceLabels } from '../lib/format';
 import { Modal, ProviderDot } from './common';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -78,23 +78,18 @@ export function FilterDrawer({ onClose, ...props }: Props & { onClose: () => voi
 }
 
 function SidebarContent({ stats, filters, onChange }: Props) {
-  // The numbers match the list, which leaves out empty conversations unless asked.
-  const visible = (count: { total: number; non_empty: number } | undefined) =>
-    count ? (filters.showEmpty ? count.total : count.non_empty) : 0;
-  const all = stats && {
-    total: stats.total_conversations,
-    non_empty: stats.non_empty_conversations,
-  };
+  // The platforms are counted within the other filters, workspaces and tags within the platform.
   const views: [View, string, number | undefined][] = [
-    ['all', '全部对话', all && visible(all)],
-    ['starred', '星标收藏', stats?.starred_count],
-    ['missing', '源端已删（已保底）', stats?.tombstone_count],
+    ['all', '全部对话', stats?.view_counts.all],
+    ['starred', '星标收藏', stats?.view_counts.starred],
+    ['missing', '源端已删（已保底）', stats?.view_counts.source_missing],
   ];
   const providers = [
     ...PLATFORMS,
     ...(stats?.provider_counts.map((c) => c.provider).filter((p) => !PLATFORMS.includes(p)) ?? []),
   ];
-  const workspaces = stats?.top_workspaces.filter((workspace) => visible(workspace) > 0) ?? [];
+  const workspaces = stats?.top_workspaces ?? [];
+  const labels = workspaceLabels(workspaces.map(({ workspace }) => workspace));
 
   return (
     <>
@@ -114,7 +109,7 @@ function SidebarContent({ stats, filters, onChange }: Props) {
         <Group title="AI 平台来源">
           <Item
             active={!filters.provider}
-            count={all && visible(all)}
+            count={stats?.provider_counts.reduce((sum, { total }) => sum + total, 0)}
             onClick={() => onChange({ provider: undefined })}
           >
             全部平台
@@ -124,7 +119,7 @@ function SidebarContent({ stats, filters, onChange }: Props) {
               key={provider}
               active={filters.provider === provider}
               count={
-                stats && visible(stats.provider_counts.find((c) => c.provider === provider))
+                stats && (stats.provider_counts.find((c) => c.provider === provider)?.total ?? 0)
               }
               onClick={() => onChange({ provider })}
             >
@@ -144,7 +139,7 @@ function SidebarContent({ stats, filters, onChange }: Props) {
             <Item
               key={workspace.workspace}
               active={filters.workspace === workspace.workspace}
-              count={visible(workspace)}
+              count={workspace.total}
               title={workspace.workspace}
               onClick={() =>
                 onChange({
@@ -153,13 +148,17 @@ function SidebarContent({ stats, filters, onChange }: Props) {
                 })
               }
             >
-              <span className="truncate"># {workspaceName(workspace.workspace)}</span>
+              <span className="truncate"># {labels.get(workspace.workspace)}</span>
             </Item>
           ))}
         </Group>
         <Group title="标签">
           {stats?.tags.length === 0 && (
-            <p className="text-muted px-2.5 text-xs">还没有标签，可在对话顶部添加</p>
+            <p className="text-muted px-2.5 text-xs">
+              {filters.provider || filters.view !== 'all' || filters.onlyMissing
+                ? '当前条件下没有标签'
+                : '还没有标签，可在对话顶部添加'}
+            </p>
           )}
           {stats?.tags.map((tag) => (
             <Item

@@ -13,7 +13,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -321,6 +321,29 @@ _SUMMARY_COLUMNS = """
 
 _NOT_EMPTY = "EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)"
 
+# Threads that an application started by itself: subagents, the approval reviews of Codex,
+# and anything the user never wrote in. A star is a sign that the user cares anyway.
+_INTERNAL = """
+    SELECT i.id FROM conversations i WHERE i.starred = 0 AND (
+        json_extract(i.metadata, '$.parent_thread_id') IS NOT NULL
+        OR json_extract(i.metadata, '$.parent_session_id') IS NOT NULL
+        OR (i.provider = 'chatgpt' AND i.origin = 'local'
+            AND i.title = 'Guardian review' COLLATE NOCASE)
+        OR (EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = i.id)
+            AND NOT EXISTS (
+                SELECT 1 FROM messages m WHERE m.conversation_id = i.id AND m.role = 'user'))
+    )
+"""
+
+
+def _workspace_key(column: str) -> str:
+    """SQL that makes spellings of one folder equal: slashes, and case on Windows."""
+    path = f"RTRIM(REPLACE({column}, '\\', '/'), '/')"
+    return (
+        f"CASE WHEN {path} GLOB '[A-Za-z]:*' OR {path} GLOB '//*' "
+        f"THEN LOWER({path}) ELSE {path} END"
+    )
+
 
 @dataclass(frozen=True)
 class ConversationFilter:
@@ -330,14 +353,18 @@ class ConversationFilter:
     starred: bool | None = None
     source_missing: bool | None = None
     hide_empty: bool = False
+    hide_internal: bool = False
 
     def where(self) -> tuple[str, list[Any]]:
         clauses, params = ["1 = 1"], []
-        for column in ("provider", "workspace", "starred", "source_missing"):
+        for column in ("provider", "starred", "source_missing"):
             value = getattr(self, column)
             if value is not None:
                 clauses.append(f"c.{column} = ?")
                 params.append(value)
+        if self.workspace is not None:
+            clauses.append(f"{_workspace_key('c.workspace')} = {_workspace_key('?')}")
+            params += [self.workspace] * _workspace_key("?").count("?")
         if self.tag is not None:
             clauses.append(
                 "EXISTS (SELECT 1 FROM conversation_tags ct JOIN tags t ON t.id = ct.tag_id "
@@ -346,6 +373,8 @@ class ConversationFilter:
             params.append(self.tag)
         if self.hide_empty:
             clauses.append(_NOT_EMPTY)
+        if self.hide_internal:
+            clauses.append(f"c.id NOT IN ({_INTERNAL})")
         return " AND ".join(clauses), params
 
 
@@ -551,34 +580,97 @@ def search_messages(
 # --- Statistics -----------------------------------------------------------------------
 
 
-def vault_stats(conn: sqlite3.Connection, *, workspaces: int = 20) -> dict[str, Any]:
-    """Counts for the overview. Conversations without messages are counted separately."""
-    grouped = (
-        "SELECT c.{0}, COUNT(*) AS total, COALESCE(SUM(" + _NOT_EMPTY + "), 0) AS non_empty "
-        "FROM conversations c WHERE c.{0} IS NOT NULL GROUP BY c.{0} ORDER BY total DESC, c.{0}"
+def _count_by(
+    conn: sqlite3.Connection, column: str, filters: ConversationFilter
+) -> list[dict[str, Any]]:
+    where, params = filters.where()
+    rows = conn.execute(
+        f"SELECT c.{column}, COUNT(*) AS total, "  # noqa: S608
+        f"COALESCE(SUM({_NOT_EMPTY}), 0) AS non_empty FROM conversations c "
+        f"WHERE c.{column} IS NOT NULL AND {where} "
+        f"GROUP BY c.{column} ORDER BY total DESC, c.{column}",
+        params,
     )
-    providers = [dict(row) for row in conn.execute(grouped.format("provider"))]
+    return [dict(row) for row in rows]
+
+
+def _workspace_counts(
+    conn: sqlite3.Connection, filters: ConversationFilter, selected: str | None, limit: int
+) -> list[dict[str, Any]]:
+    """Folders with their counts. Different spellings of one folder are added up.
+
+    The selected folder keeps its spelling and is listed even beyond the limit, so that a
+    caller can tell from its absence that it has no conversations.
+    """
+    keys = dict(
+        conn.execute(
+            f"SELECT DISTINCT c.workspace, {_workspace_key('c.workspace')} "  # noqa: S608
+            "FROM conversations c WHERE c.workspace IS NOT NULL"
+        ).fetchall()
+    )
+    merged: dict[str, dict[str, Any]] = {}
+    for row in _count_by(conn, "workspace", filters):  # the most frequent spelling comes first
+        known = merged.setdefault(keys[row["workspace"]], {**row, "total": 0, "non_empty": 0})
+        known["total"] += row["total"]
+        known["non_empty"] += row["non_empty"]
+    ranked = sorted(merged.items(), key=lambda item: (-item[1]["total"], item[0]))
+    key = None
+    if selected is not None:
+        expression = _workspace_key("?")
+        key = conn.execute(
+            f"SELECT {expression}",
+            [selected] * expression.count("?"),
+        ).fetchone()[0]
+        if key in merged:
+            merged[key]["workspace"] = selected
+    return [row for rank, (name, row) in enumerate(ranked) if rank < limit or name == key]
+
+
+def vault_stats(
+    conn: sqlite3.Connection,
+    filters: ConversationFilter | None = None,
+    *,
+    workspaces: int = 20,
+) -> dict[str, Any]:
+    """Counts for the overview. Conversations without messages are counted separately.
+
+    ``filters`` narrows the lists only: platforms by everything except the platform itself,
+    folders and tags by everything except folder and tag. The totals describe the whole
+    vault, and ``view_counts`` what is left of it when hidden conversations are left out.
+    """
+    filters = filters or ConversationFilter()
     flags = conn.execute(
-        "SELECT COALESCE(SUM(starred), 0) AS starred, "
-        "COALESCE(SUM(source_missing), 0) AS missing FROM conversations"
+        f"SELECT COUNT(*) AS total, COALESCE(SUM({_NOT_EMPTY}), 0) AS non_empty, "  # noqa: S608
+        "COALESCE(SUM(starred), 0) AS starred, "
+        "COALESCE(SUM(source_missing), 0) AS missing FROM conversations c"
     ).fetchone()
+    shown, shown_params = ConversationFilter(
+        hide_empty=filters.hide_empty, hide_internal=filters.hide_internal
+    ).where()
+    views = conn.execute(
+        'SELECT COUNT(*) AS "all", COALESCE(SUM(starred), 0) AS starred, '  # noqa: S608
+        f"COALESCE(SUM(source_missing), 0) AS source_missing FROM conversations c WHERE {shown}",
+        shown_params,
+    ).fetchone()
+    context = replace(filters, workspace=None, tag=None)
+    tag_where, tag_params = context.where()
     return {
-        "total_conversations": sum(row["total"] for row in providers),
-        "non_empty_conversations": sum(row["non_empty"] for row in providers),
+        "total_conversations": flags["total"],
+        "non_empty_conversations": flags["non_empty"],
         "total_messages": conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0],
         "starred_count": flags["starred"],
         "tombstone_count": flags["missing"],
-        "provider_counts": providers,
-        "top_workspaces": [
-            dict(row)
-            for row in conn.execute(grouped.format("workspace") + " LIMIT ?", (workspaces,))
-        ],
+        "view_counts": dict(views),
+        "provider_counts": _count_by(conn, "provider", replace(filters, provider=None)),
+        "top_workspaces": _workspace_counts(conn, context, filters.workspace, workspaces),
         "tags": [
             dict(row)
             for row in conn.execute(
-                "SELECT t.name, COUNT(*) AS count FROM tags t "
+                "SELECT t.name, COUNT(*) AS count FROM tags t "  # noqa: S608
                 "JOIN conversation_tags ct ON ct.tag_id = t.id "
-                "GROUP BY t.id ORDER BY count DESC, t.name"
+                f"JOIN conversations c ON c.id = ct.conversation_id WHERE {tag_where} "
+                "GROUP BY t.id ORDER BY count DESC, t.name",
+                tag_params,
             )
         ],
         "last_sync_at": conn.execute(

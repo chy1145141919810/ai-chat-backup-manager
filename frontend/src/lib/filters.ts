@@ -8,10 +8,11 @@ export interface Filters {
   workspace?: string;
   tag?: string;
   onlyMissing: boolean;
-  showEmpty: boolean;
+  /** Also list empty conversations and those an application started by itself. */
+  showHidden: boolean;
 }
 
-export const INITIAL_FILTERS: Filters = { view: 'all', onlyMissing: false, showEmpty: false };
+export const INITIAL_FILTERS: Filters = { view: 'all', onlyMissing: false, showHidden: false };
 
 /** How many filters are narrowing the list, not counting the checkboxes above it. */
 export const activeFilters = (filters: Filters) =>
@@ -23,4 +24,6 @@ export const toQuery = (filters: Filters): ConversationFilters => ({
   tag: filters.tag,
   starred: filters.view === 'starred' || undefined,
   source_missing: filters.view === 'missing' || filters.onlyMissing || undefined,
+  hide_empty: !filters.showHidden,
+  hide_internal: !filters.showHidden,
 });

@@ -25,7 +25,7 @@ def find(client: TestClient, external_id: str) -> int:
 
 def test_health(client: TestClient) -> None:
     body = client.get("/api/v1/health").json()
-    assert body == {"status": "ok", "version": __version__, "schema_version": 3}
+    assert body == {"status": "ok", "version": __version__, "schema_version": 4}
 
 
 def test_foreign_host_header_is_rejected(client: TestClient) -> None:

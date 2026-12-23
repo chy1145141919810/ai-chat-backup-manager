@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Message } from '../api/types';
 import { formatCount, formatFullTime, formatSize, formatTime } from '../lib/format';
+import { isStep } from '../lib/steps';
 import { Markdown } from './Markdown';
 
 /** Rendering this much Markdown at once would make scrolling stutter. */
@@ -127,6 +128,7 @@ export const MessageItem = memo(function MessageItem({
   return (
     <div
       ref={element}
+      data-spoken={isStep(message) ? undefined : message.id}
       className={`scroll-mt-4 ${highlighted ? 'ring-warning rounded-[10px] ring-2' : ''}`}
     >
       <Body message={message} assistant={assistant} open={highlighted} />

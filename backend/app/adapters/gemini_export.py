@@ -32,13 +32,21 @@ from app.adapters.local_files import (
     optional_text,
     parse_time,
 )
+from app.security import is_sensitive_path
 
 _PRODUCT = re.compile(r"gemini|\bbard\b", re.IGNORECASE)
 _CHAT_URL = re.compile(
     r"https://(?:gemini|bard)\.google\.com/(?:u/\d+/)?(?:app|chat|gem/[^/?#]+)/(?:c/)?([\w-]{8,})"
 )
 _PROMPTED = re.compile(r"^\s*Prompted\s+")
-_OTHER_ACTIVITY = re.compile(r"^\s*(?:Used|Opened|Visited|Viewed)\s")
+_OTHER_ACTIVITY = re.compile(
+    r"^\s*(?:Used|Opened|Visited|Viewed|Cleared|Gave|Selected|Created|Branched)\s"
+)
+# The entry of a canvas holds its whole text, which appears nowhere else in the export.
+_CREATED = re.compile(r"^\s*Created\s")
+# Notes that Google adds below a prompt. A file name follows a dash.
+_NOTE = re.compile(r"(?:Attached \d+ files?|\d+ generated \w+|Audio included)\.?", re.IGNORECASE)
+_FILE_NOTE = re.compile(r"-\s+(.*)")
 _HTML_MARKER = b"outer-cell"
 _CHUNK = 1 << 18
 
@@ -51,11 +59,13 @@ class Exchange:
     time_text: str = ""
     chat_id: str | None = None
     files: list[str] = field(default_factory=list)
+    # The prompt together with the notes, as earlier versions stored it. Ids depend on it.
+    raw_prompt: str | None = None
 
     def key(self) -> str:
         """The same for JSON and HTML, although HTML has no fractions of a second."""
         moment = self.at.replace(microsecond=0).isoformat() if self.at else self.time_text
-        text = moment + "\n" + "".join(self.prompt.split())
+        text = moment + "\n" + "".join((self.raw_prompt or self.prompt).split())
         return hashlib.sha256(text.encode("utf-8")).hexdigest()[:24]
 
 
@@ -182,20 +192,24 @@ def _from_json(record: dict[str, Any]) -> Iterator[Exchange | None]:
         html_to_markdown(clean_text(as_dict(item).get("html")))
         for item in as_list(record.get("safeHtmlItem"))
     ).strip() or details.get("response", "")
+    subtitles = [clean_text(as_dict(s).get("name")) for s in as_list(record.get("subtitles"))]
+    raw_prompt = "\n".join(part for part in [prompt, *subtitles] if part.strip()).strip()
+    texts, noted_files = _split_notes(subtitles)
+    if not reply and _CREATED.match(title):
+        reply, texts = "\n".join(texts).strip(), []
     if not reply and prompt == title and _OTHER_ACTIVITY.match(title):
         # "Used Gemini Apps" and the like; worth a warning only if there was more to it.
         if record.get("userInteractions"):
             yield None
         return
-    subtitles = [clean_text(as_dict(s).get("name")) for s in as_list(record.get("subtitles"))]
-    prompt = "\n".join(part for part in [prompt, *subtitles] if part.strip())
-    if not prompt.strip() and not reply:
+    prompt = "\n".join(part for part in [prompt, *texts] if part.strip())
+    if not raw_prompt and not reply:
         yield None
         return
     chat = _CHAT_URL.match(clean_text(record.get("titleUrl")))
     names = [
         optional_text(as_dict(item).get("name") if isinstance(item, dict) else item)
-        for item in as_list(record.get("attachedFiles"))
+        for item in [*as_list(record.get("attachedFiles")), record.get("imageFile")]
     ]
     yield Exchange(
         prompt=prompt.strip(),
@@ -203,8 +217,37 @@ def _from_json(record: dict[str, Any]) -> Iterator[Exchange | None]:
         at=parse_time(record.get("time")),
         time_text=clean_text(record.get("time")),
         chat_id=chat[1] if chat else None,
-        files=[re.split(r"[\\/]", name)[-1] for name in names if name],
+        files=_file_names([name for name in names if name], noted_files),
+        raw_prompt=raw_prompt,
     )
+
+
+def _split_notes(parts: Iterable[str]) -> tuple[list[str], list[str]]:
+    """Separate text from the notes about attachments, and return the file names in these."""
+    texts, files = [], []
+    for part in parts:
+        if match := _FILE_NOTE.fullmatch(part.strip()):
+            files.append(match[1].strip())
+        elif part.strip() and not _NOTE.fullmatch(part.strip()):
+            texts.append(part)
+    return texts, files
+
+
+def _file_names(listed: Iterable[str], noted: Iterable[str]) -> list[str]:
+    """Every file once. Takeout stores `photo.png` as `photo-1a2b3c.png`, for example.
+
+    The notes show the original names. They only count if no stored file belongs to them.
+    """
+
+    def stem(name: str) -> str:
+        return re.sub(r"[\W_]+", "", name.rpartition(".")[0] or name).lower()[:20]
+
+    names = list(dict.fromkeys(re.split(r"[\\/]", name)[-1] for name in listed))
+    stems = [stem(name) for name in names]
+    for name in noted:
+        if not any(stored.startswith(stem(name)) for stored in stems):
+            names.append(name)
+    return [name for name in dict.fromkeys(names) if name and not is_sensitive_path(name)]
 
 
 # --- HTML -----------------------------------------------------------------------------
@@ -326,12 +369,40 @@ class _ActivityPage(HTMLParser):
             title = clean_text(self._prompt.replace("\xa0", " ")).strip()
             prompt = _PROMPTED.sub("", title)
             reply = clean_text(self._reply.result())
+            raw_prompt = prompt
+            prompt, files = _without_trailing_notes(prompt)
+            if not reply and _CREATED.match(title):
+                prompt, _, reply = (part.strip() for part in prompt.partition("\n"))
             if reply or not _OTHER_ACTIVITY.match(title):
                 time_text = self._time_text or ""
-                exchange = Exchange(prompt, reply, parse_date(time_text), time_text, self._chat_id)
-                self._done.append(exchange if prompt or reply else None)
+                exchange = Exchange(
+                    prompt,
+                    reply,
+                    parse_date(time_text),
+                    time_text,
+                    self._chat_id,
+                    _file_names([], files),
+                    raw_prompt,
+                )
+                self._done.append(exchange if raw_prompt or reply else None)
         self._entry_depth = self._cell_depth = None
         self._reset_entry()
+
+
+def _without_trailing_notes(prompt: str) -> tuple[str, list[str]]:
+    """In HTML the notes are just the last lines of the prompt.
+
+    A list at the end of a prompt looks like file names, so these need a note before them.
+    """
+    lines = prompt.split("\n")
+    first = len(lines)
+    for index in range(len(lines) - 1, 0, -1):
+        line = lines[index].strip()
+        if _NOTE.fullmatch(line):
+            first = index
+        elif line and not _FILE_NOTE.fullmatch(line):
+            break
+    return "\n".join(lines[:first]).strip(), _split_notes(lines[first:])[1]
 
 
 # --- Dates in HTML --------------------------------------------------------------------

@@ -10,6 +10,8 @@ First public version.
 - Incremental, read-only sync of Claude Code, Codex and Antigravity.
 - Import of the official exports of ChatGPT, Claude and Gemini (Google Takeout), with automatic
   recognition of the platform.
+- Google Takeout: entries that only log an action are left out, images are listed as attachments,
+  and the notes about attachments no longer end up in the prompt.
 - Import of Claude projects (`claude_code_cloud-*.zip`): one conversation for the timeline with the
   coordinator and one for each thread.
 - Titles as shown in the apps: thread names of Codex and custom titles of Claude Code. A new name
@@ -42,5 +44,6 @@ First public version.
 ### Known limits
 
 - Files and images are not copied, only their names and sizes.
-- The ChatGPT and Gemini importers have only been tested with synthetic exports.
+- The Claude and Gemini (Google Takeout) importers have been checked with real exports, the ChatGPT
+  importer only with synthetic ones.
 - The interface is only available in Chinese.

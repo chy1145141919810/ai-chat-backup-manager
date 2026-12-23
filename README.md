@@ -92,8 +92,9 @@ What is not archived:
 - Conversation boundaries in Google Takeout. It lists single questions with their answers, which
   are only grouped if the entry links to its chat.
 
-The ChatGPT and Gemini importers have so far only been tested with synthetic files. If one of
-your exports does not work, please [open an issue](https://github.com/chy1145141919810/ai-chat-backup-manager/issues/new/choose),
+The Claude and Gemini (Google Takeout) importers have been checked with real exports. The ChatGPT
+importer has so far only been tested with synthetic files. If one of your exports does not work,
+please [open an issue](https://github.com/chy1145141919810/ai-chat-backup-manager/issues/new/choose),
 without attaching the export.
 
 ## Backup guide

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import re
@@ -186,7 +187,7 @@ def test_gemini_json(registry: AdapterRegistry, tmp_path: Path) -> None:
     assert detect_provider(path) == "gemini"
     single, chat = parse(registry, "gemini", path)
     assert outline(single) == [
-        ("user", "text", "怎么做全文检索？\nAttached 1 file."),
+        ("user", "text", "怎么做全文检索？"),
         ("assistant", "text", REPLY),
     ]
     assert single.created_at == datetime(2026, 1, 3, 10, 0, 5, 123000, tzinfo=UTC)
@@ -210,7 +211,7 @@ def test_gemini_html(registry: AdapterRegistry, tmp_path: Path) -> None:
     assert detect_provider(path) == "gemini"
     first, second = parse(registry, "gemini", path)
     assert outline(first) == [
-        ("user", "text", "怎么做全文检索？\nAttached 1 file."),
+        ("user", "text", "怎么做全文检索？"),
         ("assistant", "text", REPLY),
     ]
     assert outline(second) == [
@@ -238,6 +239,108 @@ def test_gemini_request_and_response_details(registry: AdapterRegistry, tmp_path
     conversation, warning = registry.get("gemini").parse_web_export(file)
     assert outline(conversation) == [("user", "text", "提问"), ("assistant", "text", "回答")]
     assert isinstance(warning, ScanWarning)
+
+
+def gemini(tmp_path: Path, registry: AdapterRegistry, *records: dict) -> list:
+    base = {"header": "Gemini Apps", "products": ["Gemini Apps"], "time": "2026-01-01T00:00:00Z"}
+    file = tmp_path / "MyActivity.json"
+    file.write_text(json.dumps([{**base, **record} for record in records]), encoding="utf-8")
+    return list(registry.get("gemini").parse_web_export(file))
+
+
+def answered(title: str, **fields: object) -> dict:
+    return {"title": title, "safeHtmlItem": [{"html": "<p>Answer</p>"}], **fields}
+
+
+def notes(*names: str) -> list[dict]:
+    return [{"name": name} for name in names]
+
+
+def test_gemini_log_entries_are_left_out(registry: AdapterRegistry, tmp_path: Path) -> None:
+    titles = [
+        "Used Gemini Apps",
+        "Cleared previous feedback",
+        "Gave feedback: Good response",
+        "Selected preferred draft",
+        "Created Gemini Canvas titled Demo",
+        "Branched a chat",
+    ]
+    logs = [{"title": title} for title in titles]
+    logs.append({"title": "Gave feedback: Bad response", "subtitles": notes("Synthetic reason")})
+    assert gemini(tmp_path, registry, *logs) == []
+    kept = gemini(
+        tmp_path,
+        registry,
+        answered("Branched a chat"),
+        {"title": "Prompted Created by whom?"},  # a prompt, although nobody answered
+    )
+    assert [c.messages[0].content for c in kept] == ["Branched a chat", "Created by whom?"]
+
+
+def test_gemini_canvas_keeps_its_text(registry: AdapterRegistry, tmp_path: Path) -> None:
+    title = "Created Gemini Canvas titled Demo"
+    text = "# Demo\n\n- first\n- second"
+    [canvas] = gemini(tmp_path, registry, {"title": title, "subtitles": notes(text)})
+    assert outline(canvas) == [("user", "text", title), ("assistant", "text", text)]
+
+
+def test_gemini_attachments(registry: AdapterRegistry, tmp_path: Path) -> None:
+    record = answered(
+        "Prompted Compare:\n- one\n- two",
+        subtitles=notes(
+            "Attached 4 files.",
+            "-  photo.png",
+            "-  My notes.txt",
+            "-  id_rsa",
+            "1 generated image.",
+            "Audio included.",
+            "A remark",
+        ),
+        attachedFiles=["Takeout/photo-1a2b3c.png", "generated-4d5e6f.jpg", "id_rsa"],
+        imageFile="photo-1a2b3c.png",
+    )
+    only_image = answered("Prompted Look", imageFile="other.jpg", time="2026-01-02T00:00:00Z")
+    first, second = gemini(tmp_path, registry, record, only_image)
+    prompt = first.messages[0]
+    assert prompt.content == "Compare:\n- one\n- two\nA remark"
+    # Every file once; the notes only add what is not listed.
+    names = [a.filename for a in prompt.attachments]
+    assert names == ["photo-1a2b3c.png", "generated-4d5e6f.jpg", "My notes.txt"]
+    assert [a.filename for a in second.messages[0].attachments] == ["other.jpg"]
+
+
+def test_gemini_ids_do_not_depend_on_the_notes(registry: AdapterRegistry, tmp_path: Path) -> None:
+    # What earlier versions imported is updated, not imported a second time.
+    [found] = gemini(
+        tmp_path, registry, answered("Prompted Q", subtitles=notes("Attached 1 file."))
+    )
+    text = "2026-01-01T00:00:00+00:00\nQAttached1file."
+    digest = hashlib.sha256(text.encode()).hexdigest()[:24]
+    assert (found.external_id, found.title) == (f"activity:{digest}", "Q")
+
+
+@pytest.mark.parametrize(
+    ("lines", "prompt", "files"),
+    [
+        (["Q", "Attached 2 files.", "-  a.png", "-  b.txt"], "Q", ["a.png", "b.txt"]),
+        (["Buy:", "- milk", "- bread"], "Buy:\n- milk\n- bread", []),
+        (["Buy:", "- milk", "Attached 1 file.", "- a.png"], "Buy:\n- milk", ["a.png"]),
+        (["Attached 1 file.", "What is it?"], "Attached 1 file.\nWhat is it?", []),
+    ],
+)
+def test_gemini_html_notes(
+    registry: AdapterRegistry, tmp_path: Path, lines: list[str], prompt: str, files: list[str]
+) -> None:
+    file = tmp_path / "MyActivity.html"
+    file.write_text(
+        '<html><div class="outer-cell"><div class="header-cell">Gemini Apps</div>'
+        f'<div class="content-cell">Prompted\xa0{"<br>".join(lines)}<br>'
+        "Jan 3, 2026, 6:00:05 PM GMT+8<br><p>Answer</p></div></div></html>",
+        encoding="utf-8",
+    )
+    [found] = registry.get("gemini").parse_web_export(file)
+    assert found.messages[0].content == prompt
+    assert [a.filename for a in found.messages[0].attachments] == files
 
 
 def test_gemini_unknown_date_is_reported(registry: AdapterRegistry, tmp_path: Path) -> None:

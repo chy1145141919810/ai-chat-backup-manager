@@ -84,7 +84,7 @@ ai-chat-backup serve
 - ChatGPT 中编辑前的旧消息。只导入 ChatGPT 当前显示的分支。
 - Google Takeout 的对话边界。它记录的是一问一答，只有记录里带有对话链接时才会合并成一段对话。
 
-ChatGPT 和 Gemini 的导入目前只用合成文件测试过。如果你的导出包无法导入，欢迎
+Claude 和 Gemini（Google Takeout）的导入已用真实导出包验证，ChatGPT 的导入目前只用合成文件测试过。如果你的导出包无法导入，欢迎
 [提交 Issue](https://github.com/chy1145141919810/ai-chat-backup-manager/issues/new/choose)，但请不要附上导出包。
 
 ## 备份指南

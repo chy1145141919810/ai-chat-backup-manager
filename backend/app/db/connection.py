@@ -69,6 +69,10 @@ def schema_version(conn: sqlite3.Connection) -> int:
     return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
+def latest_schema_version() -> int:
+    return _migrations()[-1][0]
+
+
 def migrate(conn: sqlite3.Connection) -> int:
     """Apply pending migrations, each in its own transaction, and return the version."""
     migrations = _migrations()

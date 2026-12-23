@@ -1,0 +1,39 @@
+name: New platform / 支持新平台
+description: Ask for an adapter, or offer to write one / 希望支持某个平台，或愿意贡献 Adapter
+labels: [adapter]
+body:
+  - type: input
+    id: platform
+    attributes:
+      label: Platform or tool / 平台或工具
+    validations:
+      required: true
+  - type: checkboxes
+    id: kind
+    attributes:
+      label: Where is the history? / 聊天记录在哪里？
+      options:
+        - label: Local files / 本地文件
+        - label: Official export / 官方导出包
+  - type: textarea
+    id: format
+    attributes:
+      label: Location and format / 位置与格式
+      description: |
+        Folder, file type and field names, with invented values only. Links to documentation help.
+        目录、文件类型和字段名，内容请全部虚构。有文档链接更好。
+    validations:
+      required: true
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Contribution / 参与
+      options:
+        - label: I would like to write this adapter. / 我愿意编写这个 Adapter。
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy / 隐私确认
+      options:
+        - label: The examples are invented. / 示例内容均为虚构。
+          required: true

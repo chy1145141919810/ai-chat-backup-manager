@@ -1,10 +1,37 @@
 import type { Origin, ProviderId, Timestamp } from '../api/types';
 
-export const PROVIDERS: Record<ProviderId, { short: string; label: string; webLabel: string; dot: string }> = {
-  claude: { short: 'Claude', label: 'Claude Code', webLabel: 'Claude', dot: 'bg-claude' },
-  chatgpt: { short: 'ChatGPT / Codex', label: 'Codex / ChatGPT', webLabel: 'ChatGPT', dot: 'bg-chatgpt' },
-  gemini: { short: 'Gemini / Antigravity', label: 'Antigravity / Gemini', webLabel: 'Gemini', dot: 'bg-gemini' },
-  mock: { short: 'Mock', label: 'Mock', webLabel: 'Mock', dot: 'bg-muted' },
+interface ProviderStyle {
+  short: string;
+  label: string;
+  webLabel: string;
+  dot: string;
+}
+
+export const PROVIDERS: Record<ProviderId, ProviderStyle> = {
+  claude: {
+    short: 'Claude',
+    label: 'Claude Code',
+    webLabel: 'Claude',
+    dot: 'bg-claude',
+  },
+  chatgpt: {
+    short: 'ChatGPT / Codex',
+    label: 'Codex / ChatGPT',
+    webLabel: 'ChatGPT',
+    dot: 'bg-chatgpt',
+  },
+  gemini: {
+    short: 'Gemini / Antigravity',
+    label: 'Antigravity / Gemini',
+    webLabel: 'Gemini',
+    dot: 'bg-gemini',
+  },
+  mock: {
+    short: 'Mock',
+    label: 'Mock',
+    webLabel: 'Mock',
+    dot: 'bg-muted',
+  },
 };
 
 /** A web export comes from the chat itself, not from the coding tool of the same company. */

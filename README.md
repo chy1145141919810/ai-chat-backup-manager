@@ -1,180 +1,225 @@
 # AI Chat Backup Manager
 
-把 Claude、ChatGPT、Gemini 的聊天记录集中备份到你自己的电脑上，统一检索、标注和导出。
+**English** | [简体中文](README.zh-CN.md)
 
-*A local-first, append-only vault for your Claude, ChatGPT and Gemini chat history.*
+[![CI](https://github.com/chy1145141919810/ai-chat-backup-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/chy1145141919810/ai-chat-backup-manager/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)](backend/pyproject.toml)
 
-> **当前状态：M3（开发中）。** 已支持增量备份 Codex、Claude Code 和 Antigravity 的本地会话，
-> 并提供检索、阅读、标注和导出界面。也可以导入 ChatGPT、Claude 和 Gemini 网页端的官方导出包。
+**Anti-ban, append-only local vault for AI chat history.**
 
-## 设计原则
+Your chats with Claude, ChatGPT and Gemini live on someone else's server, or in a tool folder
+that cleans up after itself. An account can be banned, a session can be deleted. This project
+copies the history into one SQLite file on your own computer and never deletes anything from it.
 
-- **数据留在本地。** 后端只监听 `127.0.0.1`，不上传任何内容。
-- **只增不删。** 源端的对话消失后，保险库只会把它标记为 `source_missing`，内容完整保留。
-  数据库触发器会拒绝删除对话、消息和附件记录。
-- **对源数据只读。** 同步不会修改源目录，也不会在里面留下文件。
-- **不碰凭据。** `auth.json`、`.credentials.json`、`.env`、私钥等文件不会被读取。
-- **分享前可脱敏。** 生成续聊内容时，默认遮盖 API Key、Token 和本机绝对路径。脱敏基于规则匹配，
-  不能保证找出所有敏感信息，分享前请自己再检查一遍。
+![Main window with a conversation whose source has been deleted](docs/screenshots/main-dark.webp)
 
-## 快速开始
+*All conversations in the screenshots are made up. The interface is in Chinese for now.*
 
-需要 Python 3.11+ 和 Node.js 22.12+。
+## What makes it different
+
+Most tools for chat history are viewers: when the source is gone, so is what they show.
+
+- **Append-only.** When a conversation disappears at the source, the vault keeps it and marks it.
+  Database triggers reject every attempt to delete conversations, messages or attachment records.
+- **Coding agents and web chats together.** It archives the local sessions of Claude Code, Codex
+  and Antigravity, and imports the official exports of Claude, ChatGPT and Gemini.
+- **Search that works for Chinese.** Full-text search in Chinese and English, usually answered in
+  well under a second, including two-character words and code fragments.
+- **Continue anywhere.** Pack a conversation as Markdown and paste it into another AI. API keys,
+  tokens and local paths are masked by default.
+- **Runs by itself.** A silent scheduled sync, a health check and live backups are built in.
+
+| Continue a chat elsewhere, with secrets masked | Import an official web export |
+| --- | --- |
+| ![Context packer with masked key and path](docs/screenshots/continue-context.webp) | ![Import dialog](docs/screenshots/import-light.webp) |
+
+## Quick start
+
+You need Python 3.11+ and Node.js 22.12+.
+
+**1. Get the code and build the interface**
 
 ```bash
 git clone https://github.com/chy1145141919810/ai-chat-backup-manager.git
-cd ai-chat-backup-manager
-```
-
-先构建界面：
-
-```bash
-cd frontend
+cd ai-chat-backup-manager/frontend
 npm install
 npm run build
-cd ..
 ```
 
-再安装并启动：
+**2. Install**
 
 ```bash
-cd backend
+cd ../backend
 python -m venv .venv
 source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
 pip install -e .
+```
+
+**3. Start**
+
+```bash
 ai-chat-backup serve
 ```
 
-打开 <http://127.0.0.1:8765>，点击“立即增量同步”。API 文档在 <http://127.0.0.1:8765/docs>。
+Open <http://127.0.0.1:8765> and click “立即增量同步” (sync now). The first sync reads your whole
+history and can take minutes. Later ones only read what changed.
 
-开发前端时，保持后端运行，另开一个终端执行 `npm run dev`，然后打开 <http://127.0.0.1:5173>。
+## Supported platforms
 
-### 用合成数据试用
-
-设置环境变量 `AI_CHAT_ENABLE_MOCK=1` 后会多出一个 `mock` 来源。把它的路径指向
-`backend/tests/fixtures/mock_source` 的绝对路径（见下方配置），再运行
-`ai-chat-backup sync --provider mock`，就能得到两段虚构的对话。
-
-## 支持的数据源
-
-| 来源 | 读取的文件 |
-| --- | --- |
-| `chatgpt` | Codex 的 `sessions/` 和 `archived_sessions/`，包括 `.jsonl.zst` |
-| `claude` | Claude Code 的 `projects/**/*.jsonl`，子代理会话单独成为一段对话 |
-| `gemini` | Antigravity 的 `brain/<对话 ID>/`，包括产物文件的元数据 |
-
-### 网页端导出包
-
-在界面点击“导入网页导出”，或运行 `ai-chat-backup import <文件>`。平台默认自动识别。
-
-| 平台 | 获取方式 | 可导入的文件 |
+| | Local source, read automatically | Web export, imported by you |
 | --- | --- | --- |
-| ChatGPT | 设置 → 数据管理 → 导出数据 | `.zip`、`conversations.json`（含拆分的 `conversations-000.json`） |
-| Claude | 设置 → 隐私 → 导出数据 | `.zip`、`conversations.json` |
-| Gemini | [Google Takeout](https://takeout.google.com) → 我的活动 → Gemini 应用 | `.zip`、`MyActivity.json`、`MyActivity.html` |
+| **Claude** | Claude Code: `~/.claude` or `CLAUDE_CONFIG_DIR` | `.zip` or `conversations.json` |
+| **ChatGPT** | Codex: `~/.codex` or `CODEX_HOME`, including `.jsonl.zst` | `.zip`, `conversations.json` or `conversations-000.json` |
+| **Gemini** | Antigravity: `~/.gemini/antigravity` | Google Takeout `.zip`, `MyActivity.json` or `MyActivity.html` |
 
-- 重复导入不会产生重复对话，也不会改动星标和标签。旧导出包不会覆盖新内容，只补充缺少的消息。
-- 压缩包不会解压到磁盘。界面上传上限为 512 MB，更大的包请用命令行；包内单个文件解压后同样不能超过
-  512 MB。
-- ChatGPT 只导入当前显示的分支，编辑前的旧版本不导入。
-- Claude 可能先提供 `manifest-*.json` 清单。请打开其中 `category` 为 `conversations` 的链接，再导入下载到的
-  `conversations-*.zip`。
-- Claude 的附件只记录文件名等信息，不导入附件文字。
-- Google Takeout 记录的是一问一答，不是完整对话。只有记录里带有对话链接时才会合并，否则每次问答单独成为
-  一段对话。
+Import in the interface, or with `ai-chat-backup import <file>`. The platform is recognised from
+the content. Importing the same export again adds nothing twice and keeps your stars and tags.
 
-### 备份范围
+How to get an export:
 
-目前只备份文字内容。图片只留下 `[image]` 占位，附件只记录文件名、大小等元数据，不复制文件本身。
+- **ChatGPT:** Settings → Data controls → Export data.
+- **Claude:** Settings → Privacy → Export data. If you get a `manifest-*.json` first, open its link
+  with the category `conversations` and import the `conversations-*.zip` behind it.
+- **Gemini:** [Google Takeout](https://takeout.google.com) → My Activity → only Gemini Apps.
+  Choose JSON if you can.
 
-首次同步需要解析全部历史，数据多时可能要几分钟。之后只读取有变化的会话。
+What is not archived:
 
-## 命令行
+- Files and images. The vault stores their names and sizes, not their content.
+- Older versions of edited ChatGPT messages. Only the branch that ChatGPT shows is imported.
+- Conversation boundaries in Google Takeout. It lists single questions with their answers, which
+  are only grouped if the entry links to its chat.
 
-| 命令 | 作用 |
+The ChatGPT and Gemini importers have so far only been tested with synthetic files. If one of
+your exports does not work, please [open an issue](https://github.com/chy1145141919810/ai-chat-backup-manager/issues/new/choose),
+without attaching the export.
+
+## Backup guide
+
+### Sync on a schedule
+
+```bash
+ai-chat-backup schedule show               # print the job, change nothing
+ai-chat-backup schedule install --every 60 # sync every 60 minutes
+ai-chat-backup schedule status
+ai-chat-backup schedule remove
+```
+
+The job belongs to your user account and uses the Windows Task Scheduler (without a console
+window), launchd on macOS or `systemd --user` on Linux. It runs while you are logged in and writes
+to `sync.log` in the vault folder, which is limited to about 2 MB in two files.
+
+The job remembers the vault folder and the paths that were set when you installed it. Run
+`schedule install` again after you move the vault or this project.
+
+### Check and copy the vault
+
+```bash
+ai-chat-backup verify                      # exit code 1 if something is wrong
+ai-chat-backup snapshot /path/to/folder    # creates vault-<date>-<time>.db there
+ai-chat-backup verify /path/to/folder/vault-20260101-120000.db
+```
+
+Do not copy `vault.db` by hand while the application is running: recent changes may still be in
+`vault.db-wal`. `snapshot` makes one complete file even during a sync, and never overwrites an
+existing one. To restore, stop the application and put the snapshot in the vault folder as
+`vault.db`, after moving away the old `vault.db`, `vault.db-wal` and `vault.db-shm`.
+
+**A snapshot is not encrypted.** Put it on an encrypted drive, or encrypt it before it goes to a
+cloud folder.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph Sources["Sources (read-only)"]
+        A[Claude Code]
+        B[Codex]
+        C[Antigravity]
+        D[Web exports<br/>zip / json / html]
+    end
+    subgraph Local["Your computer"]
+        E[Provider adapters<br/>skip credential files]
+        F[(Append-only vault<br/>SQLite + FTS5)]
+        G[API on 127.0.0.1]
+        H[Web interface]
+        I[Snapshot file]
+    end
+    A & B & C -->|scheduled or manual sync| E
+    D -->|import| E
+    E --> F
+    F --> G --> H
+    F -->|snapshot| I
+    H -->|masked Markdown| J[Any other AI]
+```
+
+## Security and privacy
+
+- **Zero telemetry.** The application makes no requests to the internet. The server only listens on
+  `127.0.0.1`.
+- **Read-only collection.** A sync never changes or adds files in the source folders.
+- **Credential blocklist.** `auth.json`, `.credentials.json`, `.env`, private keys and similar
+  files are never opened.
+- **Protected interface.** A Content Security Policy blocks foreign scripts, and archived HTML is
+  shown as text. Uploads that come from other websites are rejected.
+- **Careful imports.** Archives are never unpacked to disk, and size limits stop zip bombs.
+- **Not encrypted.** Anyone who can read your files can read the vault. Use disk encryption.
+
+Masking follows patterns and cannot find every secret, so read a text before you share it. The
+threat model and how to report a problem are in [SECURITY.md](SECURITY.md).
+
+## Commands and configuration
+
+| Command | Purpose |
 | --- | --- |
-| `ai-chat-backup init` | 创建保险库，或升级已有保险库的结构 |
-| `ai-chat-backup serve` | 启动 API，并托管已构建的界面 |
-| `ai-chat-backup sources` | 查看同步时会读取哪些目录 |
-| `ai-chat-backup sync` | 执行增量同步，可用 `--provider` 指定来源 |
-| `ai-chat-backup import <文件>` | 导入网页端导出包，可用 `--provider` 指定平台 |
+| `ai-chat-backup serve [--port 8765]` | Start the application |
+| `ai-chat-backup sync [--provider claude]` | Sync now |
+| `ai-chat-backup import <file>` | Import a web export |
+| `ai-chat-backup sources` | Show which folders a sync reads |
+| `ai-chat-backup schedule …` | Scheduled sync, see above |
+| `ai-chat-backup verify [file]` | Check the vault or a snapshot |
+| `ai-chat-backup snapshot <path>` | Copy the vault into one file |
+| `ai-chat-backup init` | Create or upgrade the vault |
 
-`aicbm` 是同一命令的简写。
+`aicbm` is a short form of the same command.
 
-## 配置
-
-配置文件 `config.toml` 是可选的，默认位置：
-
-- Windows：`%APPDATA%\ai-chat-backup-manager\config.toml`
-- macOS：`~/Library/Application Support/ai-chat-backup-manager/config.toml`
-- Linux：`~/.config/ai-chat-backup-manager/config.toml`
+The vault is in `~/AIChatVault`. The variable `AI_CHAT_VAULT_DIR` or an optional `config.toml`
+changes that:
 
 ```toml
 vault_dir = "~/AIChatVault"
 
 [sources.claude]
 enabled = true
-paths = []                       # 留空表示自动探测
+paths = []                       # empty means automatic
 
 [sources.chatgpt]
-paths = ["~/some-other-folder"]  # 填写后会替代自动探测
+paths = ["~/some-other-folder"]  # replaces the automatic path
 ```
 
-| 环境变量 | 作用 |
-| --- | --- |
-| `AI_CHAT_VAULT_DIR` | 覆盖保险库目录，优先于配置文件 |
-| `AI_CHAT_CONFIG_FILE` | 使用其他位置的配置文件 |
-| `AI_CHAT_ENABLE_MOCK` | 设为 `1` 时启用 `mock` 来源 |
+It belongs in `%APPDATA%\ai-chat-backup-manager\` on Windows, in
+`~/Library/Application Support/ai-chat-backup-manager/` on macOS and in
+`~/.config/ai-chat-backup-manager/` on Linux. `AI_CHAT_CONFIG_FILE` points to another file.
 
-自动探测会检查以下位置：
+The HTTP API is described in [docs/api.md](docs/api.md).
 
-| 来源 | 环境变量 | 默认位置 |
-| --- | --- | --- |
-| `claude` | `CLAUDE_CONFIG_DIR` | `~/.claude` |
-| `chatgpt` | `CODEX_HOME` | `~/.codex` |
-| `gemini` | 无 | `~/.gemini/antigravity` |
+## Add a provider
 
-## API
+An adapter turns the files of one platform into a common format. Storage, search and the interface
+then work without changes.
 
-所有路由都在 `/api/v1` 下。
+1. Subclass `BaseProviderAdapter` from
+   [`backend/app/adapters/base.py`](backend/app/adapters/base.py) and register it in
+   `backend/app/adapters/__init__.py`.
+2. Implement `scan_incremental()` for local files, `parse_web_export()` for exports, or both.
+3. Call `is_sensitive_path()` before opening any file, and never write to the source.
+4. Give every conversation and message a stable `external_id`, so that nothing is stored twice.
+5. Test with invented data in `backend/tests/fixtures/`. Never use real chats, not even edited ones.
 
-| 方法与路径 | 作用 |
-| --- | --- |
-| `GET /health` | 健康检查 |
-| `GET /stats` | 各平台、工作区和标签的数量，以及最近的同步记录 |
-| `GET /conversations` | 对话列表，支持筛选和分页，`hide_empty=true` 隐藏空对话 |
-| `GET /conversations/{id}` | 对话详情 |
-| `PATCH /conversations/{id}` | 更新星标和标签 |
-| `GET /search?q=` | 全文检索，筛选参数与列表相同，`include_tools=false` 排除工具输出 |
-| `POST /sync` | 增量同步 |
-| `POST /import/web` | 上传网页端导出包（表单字段 `file`，可选 `provider`） |
-| `POST /conversations/{id}/context` | 生成跨平台续聊 Markdown，`last_n` 只取最近几条 |
-| `GET /conversations/{id}/export?format=` | 导出 `markdown` 或 `json`，`sanitize=true` 时脱敏 |
-| `GET`、`PUT /settings/sources` | 查看和修改来源设置 |
+`mock.py` is the smallest complete example. The full rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
+You can also [request a platform](https://github.com/chy1145141919810/ai-chat-backup-manager/issues/new/choose).
 
-检索时，多个词之间是“且”的关系，用双引号可以搜索带空格的短语。三个字符及以上的词，以及两个字的
-中文、日文、韩文词都走 FTS5 索引。单个字和两个字母的词会逐条扫描，数据量大时较慢。
-
-从旧版本升级后，首次启动会为已有消息建立两字词索引。十几万条消息大约需要一分钟。
-
-## 目录结构
-
-```text
-backend/app/adapters/   各平台的 Adapter 和统一数据模型
-backend/app/api/        /api/v1 路由与请求、响应模型
-backend/app/db/         连接、迁移脚本和读写方法
-backend/app/services/   同步流程与 Markdown 生成
-backend/app/config.py   配置和来源自动探测
-backend/app/security.py 凭据文件拦截与文本脱敏
-backend/app/frontend.py 托管构建好的界面
-docs/design/            界面设计规范与原型
-frontend/               React 前端
-```
-
-## 参与贡献
-
-请先阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
-
-## 许可证
+## License
 
 [MIT](LICENSE)

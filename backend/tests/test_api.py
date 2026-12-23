@@ -152,3 +152,10 @@ def test_source_settings(client: TestClient, source: Path, tmp_path: Path) -> No
 
     for bad in ({"nope": {}}, {"claude": {"paths": ["relative"]}}, {}):
         assert client.put(url, json={"sources": bad}).status_code == 422
+
+
+def test_no_page_loads_scripts_from_elsewhere(client: TestClient) -> None:
+    for path in ("/docs", "/redoc"):
+        response = client.get(path)
+        assert "cdn." not in response.text
+    assert client.get("/openapi.json").status_code == 200

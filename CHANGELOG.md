@@ -1,0 +1,30 @@
+# Changelog
+
+## 0.1.0 (unreleased)
+
+First public version.
+
+### Archive
+
+- Append-only SQLite vault. Conversations that disappear at the source are kept and marked.
+- Incremental, read-only sync of Claude Code, Codex and Antigravity.
+- Import of the official exports of ChatGPT, Claude and Gemini (Google Takeout), with automatic
+  recognition of the platform.
+
+### Use
+
+- Web interface with three panes, light and dark themes, stars, tags and filters.
+- Full-text search in Chinese and English, including two-character words.
+- Export as Markdown or JSON, and a context packer that masks secrets and local paths.
+
+### Maintenance
+
+- `schedule`: silent scheduled sync on Windows, macOS and Linux.
+- `verify`: read-only health check of the vault or a snapshot.
+- `snapshot`: complete copy of the vault while it is in use.
+
+### Known limits
+
+- Files and images are not copied, only their names and sizes.
+- The ChatGPT and Gemini importers have only been tested with synthetic exports.
+- The interface is only available in Chinese.

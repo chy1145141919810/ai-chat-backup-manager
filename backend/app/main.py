@@ -34,7 +34,14 @@ def create_app(
         open_database(app.state.database_path).close()
         yield
 
-    app = FastAPI(title="AI Chat Backup Manager", version=__version__, lifespan=lifespan)
+    app = FastAPI(
+        # The built-in pages load scripts from a CDN, which could then read the vault.
+        docs_url=None,
+        redoc_url=None,
+        title="AI Chat Backup Manager",
+        version=__version__,
+        lifespan=lifespan,
+    )
     app.state.store = store or ConfigStore()
     app.state.registry = registry or default_registry()
     app.state.sync_lock = threading.Lock()

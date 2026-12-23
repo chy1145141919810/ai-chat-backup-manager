@@ -1,0 +1,53 @@
+name: Bug report / 问题反馈
+description: Something does not work / 功能不正常
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not post real conversations, exports, vault files, keys or personal paths.**
+        **请不要提交真实对话、导出包、保险库文件、密钥或个人路径。**
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened, and what did you expect? / 发生了什么？你期望的结果是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / 相关功能
+      options:
+        - Local sync / 本地同步
+        - Web export import / 网页导出导入
+        - Search or interface / 检索或界面
+        - Scheduled sync / 定时同步
+        - verify or snapshot / 校验或热备份
+        - Other / 其他
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: System, Python version, commit / 操作系统、Python 版本、提交号
+      placeholder: Windows 11, Python 3.12, 1a2b3c4
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Messages, with private details removed / 报错信息（请先去掉隐私内容）
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy / 隐私确认
+      options:
+        - label: This report contains no real conversations, keys or personal paths. / 不含真实对话、密钥或个人路径。
+          required: true

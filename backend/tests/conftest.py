@@ -17,6 +17,7 @@ from app.adapters.mock import MockAdapter
 from app.config import ConfigStore, SourceConfig
 from app.db import open_database
 from app.main import create_app
+from app.services import schedule
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -39,6 +40,16 @@ def isolated_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AI_CHAT_VAULT_DIR", str(tmp_path / "test-vault"))
     return home
+
+
+@pytest.fixture(autouse=True)
+def no_system_scheduler(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test may reach the real scheduler. Tests of it install their own replacement."""
+
+    def refuse(command: object) -> None:
+        raise AssertionError(f"tests must not run {command}")
+
+    monkeypatch.setattr(schedule, "run_command", refuse)
 
 
 @pytest.fixture

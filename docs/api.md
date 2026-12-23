@@ -1,0 +1,29 @@
+# HTTP API
+
+All routes start with `/api/v1`. While the application runs, the OpenAPI schema is at
+<http://127.0.0.1:8765/openapi.json>. There is no `/docs` page, because the usual one loads scripts
+from the internet, and they could read the vault.
+
+| Method and path | Purpose |
+| --- | --- |
+| `GET /health` | Health check |
+| `GET /stats` | Counts per platform, workspace and tag, and the latest sync runs |
+| `GET /conversations` | List with filters and paging; `hide_empty=true` hides empty conversations |
+| `GET /conversations/{id}` | One conversation with its messages |
+| `PATCH /conversations/{id}` | Change the star and the tags |
+| `GET /search?q=` | Full-text search with the same filters; `include_tools=false` leaves out tool output |
+| `POST /sync` | Incremental sync |
+| `POST /import/web` | Upload a web export: form field `file`, optionally `provider` |
+| `POST /conversations/{id}/context` | Markdown for continuing elsewhere; `last_n` limits the messages |
+| `GET /conversations/{id}/export?format=` | Export as `markdown` or `json`; `sanitize=true` masks secrets |
+| `GET`, `PUT /settings/sources` | Read and change the source settings |
+
+Several search words must all occur. Double quotes search for a phrase with spaces. Words of three
+or more characters, and Chinese, Japanese and Korean words of two, use the index. Shorter terms are
+searched message by message, which is slower in a large vault.
+
+## Try it with synthetic data
+
+With `AI_CHAT_ENABLE_MOCK=1` there is an additional source `mock`. Point its path in `config.toml`
+to the absolute path of `backend/tests/fixtures/mock_source`, then run
+`ai-chat-backup sync --provider mock`.

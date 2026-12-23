@@ -5,7 +5,7 @@ import { toQuery, type Filters } from '../lib/filters';
 import { formatCount, formatTime, kindName, UNTITLED, workspaceName } from '../lib/format';
 import { errorMessage, useDebounced } from '../lib/hooks';
 import { Snippet } from '../lib/snippet';
-import { Notice, ProviderDot, Skeleton, WebBadge } from './common';
+import { Notice, ProviderDot, SideBadge, Skeleton, WebBadge } from './common';
 
 const PAGE_SIZE = 50;
 const KIND_LABELS = { text: '', thinking: '思考', tool_call: '工具调用', tool_result: '工具结果' };
@@ -134,6 +134,7 @@ function ConversationRow({ conversation }: { conversation: ConversationSummary }
           <ProviderDot provider={provider} />
           {kindName(conversation)}
           {conversation.origin === 'web_export' && <WebBadge />}
+          {conversation.is_side_conversation && <SideBadge />}
         </span>
         <span>{formatTime(conversation.updated_at ?? conversation.created_at)}</span>
       </span>

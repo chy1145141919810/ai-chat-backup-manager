@@ -20,7 +20,11 @@ First public version.
 - Web interface with three panes, light and dark themes, stars, tags and filters.
 - Categories within each platform: chats, sessions of the coding tool, and projects. Codex threads
   carry the name of their project, threads of Claude projects the title the coordinator gave them.
+  Local sessions that only worked for a Claude project are hidden by default.
   Folders that Claude Desktop or Codex created for a single session are not listed as workspaces.
+- Side chats of Codex and Antigravity are marked, with links to and from the conversation they
+  belong to.
+- Messages that an application sent in the user's name are folded with the other steps.
 - Thinking and tool calls are summed up in one line and can be hidden or expanded.
 - Empty and internal conversations (subagents, Codex approval reviews) stay in the vault but are
   hidden from the list by default.

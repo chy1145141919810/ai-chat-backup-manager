@@ -44,6 +44,7 @@ _SUMMARY_COLUMNS = (
     "last_modified_time",
     "workspace_uris",
     "project_id",
+    "parent_conversation_id",
 )
 # What Antigravity stores for conversations that belong to no project.
 _NO_PROJECT = "outside-of-project"
@@ -114,13 +115,15 @@ def _project_id(summary: dict[str, Any]) -> str | None:
 
 def _known(summary: dict[str, Any]) -> dict[str, Any]:
     """What the database alone tells about a conversation."""
-    if "project_id" not in summary:
-        return {}
-    project_id = _project_id(summary)
-    return {
-        "category": "project" if project_id else "code",
-        "metadata": {"project_id": project_id},
-    }
+    known: dict[str, Any] = {"metadata": {}}
+    if "project_id" in summary:
+        project_id = _project_id(summary)
+        known["category"] = "project" if project_id else "code"
+        known["metadata"]["project_id"] = project_id
+    if "parent_conversation_id" in summary:
+        parent = optional_text(summary["parent_conversation_id"])
+        known["metadata"]["side_parent_id"] = parent
+    return known
 
 
 def _transcript(folder: Path) -> Path | None:
@@ -194,6 +197,8 @@ def _parse(
     metadata: dict[str, Any] = {"skipped_lines": stats.bad_lines} if stats.bad_lines else {}
     if project_id := _project_id(summary):
         metadata["project_id"] = project_id
+    if parent := optional_text(summary.get("parent_conversation_id")):
+        metadata["side_parent_id"] = parent
     attachments = [_attachment(path) for path in artifacts]
     target = next(
         (i for i in reversed(range(len(messages))) if messages[i].role == "assistant"), None

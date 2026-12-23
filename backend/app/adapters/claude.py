@@ -204,7 +204,9 @@ def _parse(file: Path, project: str, external_id: str | None) -> CanonicalConver
                 log.add(block_id, "user", text, created_at=at, metadata=metadata)
 
     workspace = workspace or clean_text(project)
-    details = {"git_branch": branch, "skipped_lines": stats.bad_lines}
+    details: dict[str, Any] = {"git_branch": branch, "skipped_lines": stats.bad_lines}
+    if in_project:
+        details["coordinator_worker"] = True
     if is_scratch_folder(workspace):
         details["scratch_cwd"] = workspace
         workspace = None

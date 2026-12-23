@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Message } from '../api/types';
 import { formatCount, formatFullTime, formatSize, formatTime } from '../lib/format';
-import { isStep } from '../lib/steps';
+import { isInjected, isStep, spokenText } from '../lib/steps';
 import { Markdown } from './Markdown';
 
 /** Rendering this much Markdown at once would make scrolling stutter. */
@@ -83,15 +83,14 @@ function Body({
       </Fold>
     );
   }
-  const name = { user: '你 (User)', system: '系统 (System)', tool: '工具', assistant: '' }[
-    message.role
-  ];
+  const role = isInjected(message) ? 'system' : message.role;
+  const name = { user: '你 (User)', system: '系统 (System)', tool: '工具', assistant: '' }[role];
   const look = {
     user: 'bg-accent/50',
     assistant: 'bg-content',
     system: 'bg-transparent border-dashed',
     tool: 'bg-content',
-  }[message.role];
+  }[role];
   return (
     <article className={`border-border space-y-2.5 rounded-[10px] border px-4 py-3.5 ${look}`}>
       <header className="text-muted flex items-center justify-between gap-2 text-xs">
@@ -106,7 +105,7 @@ function Body({
           )}
         </span>
       </header>
-      <LongText text={message.content} />
+      <LongText text={spokenText(message)} />
     </article>
   );
 }

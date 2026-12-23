@@ -17,6 +17,15 @@ export function WebBadge() {
   );
 }
 
+/** Marks a chat that was opened next to another conversation. */
+export function SideBadge() {
+  return (
+    <span className="badge" title="从另一段对话旁边打开的侧栏聊天">
+      侧栏
+    </span>
+  );
+}
+
 export function Skeleton({ rows }: { rows: number }) {
   return (
     <div role="status" aria-label="正在加载" className="animate-pulse">

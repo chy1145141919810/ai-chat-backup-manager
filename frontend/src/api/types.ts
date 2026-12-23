@@ -107,11 +107,25 @@ export interface ConversationSummary {
   missing_since: Timestamp | null;
   first_synced_at: Timestamp;
   last_synced_at: Timestamp;
+  is_side_conversation: boolean;
+}
+
+export interface ParentConversation {
+  id: number;
+  title: string | null;
+}
+
+export interface SideConversation {
+  id: number;
+  title: string | null;
+  message_count: number;
 }
 
 export interface ConversationDetail extends ConversationSummary {
   source_path: string | null;
   metadata: Record<string, unknown>;
+  parent_conversation: ParentConversation | null;
+  side_conversations: SideConversation[];
   messages: Message[];
 }
 

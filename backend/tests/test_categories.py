@@ -230,7 +230,9 @@ def test_sessions_of_the_coordinator_belong_to_projects(
     ]
     file.write_text("\n".join(lines), encoding="utf-8")
     sync(conn, registry, store, "claude", root)
-    assert row(conn, SESSION)[0] == category
+    found, _, metadata = row(conn, SESSION)
+    assert found == category
+    assert metadata.get("coordinator_worker") is (True if category == "project" else None)
 
 
 def test_migration_finds_sessions_of_the_coordinator(tmp_path: Path) -> None:
@@ -252,10 +254,12 @@ def test_migration_finds_sessions_of_the_coordinator(tmp_path: Path) -> None:
         before = "chat" if category == "chat" else "code"
         add(conn, name, origin=origin, category=before, messages=found)
     conn.execute("PRAGMA user_version = 6")
-    assert migrate(conn) == 7
+    assert migrate(conn) == 8
     assert {name: row(conn, name)[0] for name in cases} == {
         name: category for name, (_, _, category) in cases.items()
     }
+    marked = {name for name in cases if row(conn, name)[2] == {"coordinator_worker": True}}
+    assert marked == {"wake", "relay", "message"}
     conn.close()
 
 
@@ -276,7 +280,7 @@ def test_migration_sorts_archived_conversations(tmp_path: Path) -> None:
     conn.execute("PRAGMA user_version = 5")
     conn.close()
     conn = connect(tmp_path / "store")
-    assert migrate(conn) == 7
+    assert migrate(conn) == 8
     assert {name: row(conn, name) for _, _, name, _ in cases} == {
         "scratch": ("code", None, {"scratch_cwd": SCRATCH}),
         "folder": ("code", "C:\\Demo", {}),
@@ -421,6 +425,32 @@ def test_category_filter(client: TestClient) -> None:
     assert get("stats", provider="claude", category="code")["tags"] == []
     counts = get("stats", provider="claude", workspace="Demo")["category_counts"]
     assert [(c["category"], c["total"]) for c in counts] == [("project", 1)]
+
+
+def test_workers_of_projects_are_hidden_by_default(client: TestClient) -> None:
+    conn = open_database(client.app.state.database_path)
+    worker = {"category": "project", "metadata": {"coordinator_worker": True}}
+    hidden = add(conn, "worker", **worker)
+    add(conn, "starred", **worker)
+    add(conn, "cloud:p:main", category="project", origin="web_export")
+    conn.execute("UPDATE conversations SET starred = 1 WHERE external_id = 'starred'")
+    conn.commit()
+    conn.close()
+
+    def names(**params: object) -> set[str]:
+        body = client.get("/api/v1/conversations", params=params).json()
+        return {item["external_id"] for item in body["items"]}
+
+    def found(**params: object) -> int:
+        params = {"q": "needle", **params}
+        return client.get("/api/v1/search", params=params).json()["total"]
+
+    assert names(hide_internal=True) == {"starred", "cloud:p:main"}
+    assert names() == {"worker", "starred", "cloud:p:main"}
+    assert (found(hide_internal=True), found()) == (2, 3)
+    stats = client.get("/api/v1/stats", params={"hide_internal": True}).json()
+    assert stats["category_counts"][0]["total"] == 2
+    assert client.get(f"/api/v1/conversations/{hidden}").status_code == 200
 
 
 def test_an_import_does_not_change_the_category_of_a_local_conversation(conn) -> None:

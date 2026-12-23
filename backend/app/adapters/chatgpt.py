@@ -55,7 +55,11 @@ _THREAD_COLUMNS = (
     "first_user_message",
     "archived",
     "git_branch",
+    "attached_thread_parent_id",
 )
+# How Codex begins a side chat, in the name of the user.
+_SIDE_CHAT = "Side conversation boundary."
+_PARENT_CHAT = re.compile(r'Parent chat:\s*\{[^{}]*"threadId"\s*:\s*"([^"]+)"')
 _ROLES: dict[str, Role] = {
     "user": "user",
     "assistant": "assistant",
@@ -177,6 +181,8 @@ def _read_projects(root: Path) -> dict[str, str]:
 def _known(thread: dict[str, Any], projects: dict[str, str]) -> dict[str, Any]:
     """What the database alone tells about a thread."""
     known: dict[str, Any] = {"title": _thread_title(thread)}
+    if parent := optional_text(thread.get("attached_thread_parent_id")):
+        known["metadata"] = {"side_parent_id": parent}
     cwd = optional_text(thread.get("cwd"))
     # Without any project, the tables may just be missing or unreadable.
     if cwd and projects:
@@ -214,6 +220,7 @@ def _parse(
     workspace: str | None = None
     model: str | None = None
     first_user_text: str | None = None
+    side_parent = optional_text(thread.get("attached_thread_parent_id"))
     first_time: datetime | None = None
     last_time: datetime | None = None
 
@@ -243,6 +250,9 @@ def _parse(
             if item == "message":
                 role = _ROLES.get(str(payload.get("role")), "assistant")
                 text = blocks_text(payload.get("content"))
+                if side_parent is None and role == "user" and text.startswith(_SIDE_CHAT):
+                    found = _PARENT_CHAT.search(text)
+                    side_parent = found[1] if found else None
                 if role == "user" and first_user_text is None and not _is_injected(text):
                     first_user_text = make_title(text)
                 log.add(
@@ -297,6 +307,7 @@ def _parse(
         "git_branch": optional_text(thread.get("git_branch"))
         or optional_text(as_dict(meta.get("git")).get("branch")),
         "parent_thread_id": optional_text(meta.get("parent_thread_id")),
+        "side_parent_id": side_parent,
         "skipped_lines": stats.bad_lines,
     }
     return CanonicalConversation(
@@ -321,4 +332,4 @@ def _is_blocks(output: Any) -> bool:
 
 def _is_injected(text: str) -> bool:
     """Context that Codex sends in the user's name, which makes a poor title."""
-    return not text.strip() or text.lstrip().startswith(("<", "# AGENTS.md"))
+    return not text.strip() or text.lstrip().startswith(("<", "# AGENTS.md", _SIDE_CHAT))

@@ -126,11 +126,25 @@ class ConversationSummary(BaseModel):
     missing_since: datetime | None
     first_synced_at: datetime
     last_synced_at: datetime
+    is_side_conversation: bool = Field(description="Opened next to another conversation")
+
+
+class ParentConversation(BaseModel):
+    id: int
+    title: str | None
+
+
+class SideConversation(BaseModel):
+    id: int
+    title: str | None
+    message_count: int
 
 
 class ConversationDetail(ConversationSummary):
     source_path: str | None
     metadata: dict[str, Any]
+    parent_conversation: ParentConversation | None
+    side_conversations: list[SideConversation]
     messages: list[Message]
 
 

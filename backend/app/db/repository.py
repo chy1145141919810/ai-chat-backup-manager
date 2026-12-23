@@ -381,12 +381,13 @@ _SUMMARY_COLUMNS = """
 _NOT_EMPTY = "EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)"
 
 # Threads that an application started by itself: subagents, the approval reviews of Codex,
-# and local ones the user never wrote in. Imports are the user's own choice, and a star is a
-# sign that the user cares anyway.
+# workers of Claude projects, and local ones the user never wrote in. Imports are the user's
+# own choice, and a star is a sign that the user cares anyway.
 _INTERNAL = """
     SELECT i.id FROM conversations i WHERE i.starred = 0 AND (
         json_extract(i.metadata, '$.parent_thread_id') IS NOT NULL
         OR json_extract(i.metadata, '$.parent_session_id') IS NOT NULL
+        OR json_extract(i.metadata, '$.coordinator_worker') = 1
         OR (i.provider = 'chatgpt' AND i.origin = 'local'
             AND i.title = 'Guardian review' COLLATE NOCASE)
         OR (i.origin = 'local'
@@ -446,9 +447,11 @@ def _conversation(conn: sqlite3.Connection, row: sqlite3.Row) -> dict[str, Any]:
         "WHERE ct.conversation_id = ? ORDER BY t.name",
         (row["id"],),
     )
+    metadata = json.loads(row["metadata"])
     return {
         **dict(row),
-        "metadata": json.loads(row["metadata"]),
+        "metadata": metadata,
+        "is_side_conversation": bool(metadata.get("side_parent_id")),
         "tags": [tag["name"] for tag in tags],
     }
 
@@ -498,7 +501,33 @@ def get_conversation(conn: sqlite3.Connection, conversation_id: int) -> dict[str
             (conversation_id,),
         )
     ]
-    return {**_conversation(conn, row), "messages": messages}
+    conversation = _conversation(conn, row)
+    return {**conversation, **_related(conn, conversation), "messages": messages}
+
+
+def _related(conn: sqlite3.Connection, conversation: dict[str, Any]) -> dict[str, Any]:
+    """The conversation that a side chat belongs to, and the side chats of a conversation."""
+    parent = conn.execute(
+        "SELECT id, title FROM conversations WHERE provider = ? AND external_id = ? AND id != ?",
+        (
+            conversation["provider"],
+            conversation["metadata"].get("side_parent_id"),
+            conversation["id"],
+        ),
+    ).fetchone()
+    children = conn.execute(
+        "SELECT c.id, c.title, "  # noqa: S608
+        "(SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count "
+        "FROM conversations c "
+        "WHERE c.provider = ? AND json_extract(c.metadata, '$.side_parent_id') = ? "
+        f"AND c.id != ? AND {_NOT_EMPTY} AND c.id NOT IN ({_INTERNAL}) "
+        "ORDER BY COALESCE(c.created_at, c.first_synced_at), c.id",
+        (conversation["provider"], conversation["external_id"], conversation["id"]),
+    )
+    return {
+        "parent_conversation": dict(parent) if parent else None,
+        "side_conversations": [dict(child) for child in children],
+    }
 
 
 def conversation_exists(conn: sqlite3.Connection, conversation_id: int) -> bool:

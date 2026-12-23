@@ -22,7 +22,7 @@ import { contains, toItems, type StepMode } from '../lib/steps';
 import { ContinueContextModal } from './ContinueContextModal';
 import { MessageItem } from './MessageItem';
 import { StepGroup } from './StepGroup';
-import { Notice, ProviderDot, Skeleton, WebBadge } from './common';
+import { Notice, ProviderDot, SideBadge, Skeleton, WebBadge } from './common';
 
 /** Long sessions hold thousands of messages, so only a part is rendered at a time. */
 const WINDOW = 60;
@@ -228,12 +228,55 @@ function MessageStream({
   );
 }
 
+/** Links between a conversation and the side chats that were opened next to it. */
+function RelatedChats({
+  conversation,
+  onSelect,
+}: {
+  conversation: ConversationDetail;
+  onSelect: (id: number) => void;
+}) {
+  const { parent_conversation: parent, side_conversations: chats } = conversation;
+  return (
+    <>
+      {parent && (
+        <button
+          type="button"
+          className="text-link block max-w-full truncate text-left text-xs hover:underline"
+          title="打开所属的对话"
+          onClick={() => onSelect(parent.id)}
+        >
+          ↳ 侧栏 · 属于《{parent.title ?? UNTITLED}》
+        </button>
+      )}
+      {chats.length > 0 && (
+        <div className="flex max-h-20 flex-wrap items-center gap-1.5 overflow-y-auto text-xs">
+          <span className="text-muted">侧栏聊天：</span>
+          {chats.map((chat) => (
+            <button
+              key={chat.id}
+              type="button"
+              className="badge hover:text-foreground max-w-60"
+              title={chat.title ?? UNTITLED}
+              onClick={() => onSelect(chat.id)}
+            >
+              <span className="truncate">{chat.title ?? UNTITLED}</span>
+              <span className="ml-1 shrink-0">· {formatCount(chat.message_count)} 条</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
 function Reader({
   id,
   messageId,
   version,
   mode,
   onMode,
+  onSelect,
   onEdited,
   onBack,
 }: {
@@ -242,6 +285,7 @@ function Reader({
   version: number;
   mode: StepMode;
   onMode: (mode: StepMode) => void;
+  onSelect: (id: number) => void;
   onEdited: (conversation: ConversationDetail) => void;
   onBack: () => void;
 }) {
@@ -295,6 +339,9 @@ function Reader({
               {kindName(conversation)}
             </span>
             {conversation.origin === 'web_export' && <WebBadge />}
+            {conversation.is_side_conversation && !conversation.parent_conversation && (
+              <SideBadge />
+            )}
             {conversation.model && <span className="font-mono">{conversation.model}</span>}
             {conversation.workspace && (
               <span title={conversation.workspace}>
@@ -318,6 +365,7 @@ function Reader({
           <h2 className="line-clamp-2 text-base font-semibold wrap-anywhere">
             {conversation.title ?? UNTITLED}
           </h2>
+          <RelatedChats conversation={conversation} onSelect={onSelect} />
           <TagEditor tags={conversation.tags} onSave={(tags) => void save({ tags })} />
           {saveError && <p className="text-error text-xs">保存失败：{saveError}</p>}
         </div>
@@ -364,6 +412,7 @@ export function ReaderPane({
   id: number | undefined;
   messageId: number | undefined;
   version: number;
+  onSelect: (id: number) => void;
   onEdited: (conversation: ConversationDetail) => void;
   onBack: () => void;
   className: string;

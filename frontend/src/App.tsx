@@ -188,6 +188,7 @@ export default function App() {
           id={shownId}
           messageId={selection?.messageId}
           version={version}
+          onSelect={select}
           onEdited={onEdited}
           onBack={showList}
           className={selection ? 'flex' : 'hidden sm:flex'}

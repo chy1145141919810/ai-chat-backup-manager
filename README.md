@@ -89,8 +89,8 @@ What is not archived:
 
 - Files and images. The vault stores their names and sizes, not their content.
 - Older versions of edited ChatGPT messages. Only the branch that ChatGPT shows is imported.
-- Conversation boundaries in Google Takeout. It lists single questions with their answers, which
-  are only grouped if the entry links to its chat.
+- The chat of some entries in Google Takeout. It lists single questions with their answers. Those
+  that link to a chat are put together again; the others, such as a canvas, are kept one by one.
 
 The Claude and Gemini (Google Takeout) importers have been checked with real exports. The ChatGPT
 importer has so far only been tested with synthetic files. If one of your exports does not work,

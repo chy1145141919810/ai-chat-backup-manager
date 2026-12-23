@@ -11,7 +11,10 @@ First public version.
 - Import of the official exports of ChatGPT, Claude and Gemini (Google Takeout), with automatic
   recognition of the platform.
 - Google Takeout: entries that only log an action are left out, images are listed as attachments,
-  and the notes about attachments no longer end up in the prompt.
+  and the notes about attachments no longer end up in the prompt. Questions and answers that link to
+  the same chat become one conversation; entries without a link, such as a canvas, stay on their own.
+  Exchanges that were imported one by one before are hidden, and the chat takes over their stars and
+  tags.
 - Import of Claude projects (`claude_code_cloud-*.zip`): one conversation for the timeline with the
   coordinator and one for each thread.
 - Titles as shown in the apps: thread names of Codex and custom titles of Claude Code. A new name

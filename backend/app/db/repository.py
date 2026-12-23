@@ -119,7 +119,9 @@ def upsert_conversation(
             created_at = COALESCE(created_at, :created_at),
             updated_at = COALESCE(:updated_at, updated_at),
             content_hash = :content_hash,
-            metadata = :metadata,
+            metadata = CASE WHEN json_extract(metadata, '$.superseded_by') IS NULL THEN :metadata
+                ELSE json_set(:metadata, '$.superseded_by',
+                    json_extract(metadata, '$.superseded_by')) END,
             last_synced_at = :now
         WHERE id = :id
         """,
@@ -127,6 +129,49 @@ def upsert_conversation(
     )
     _merge_messages(conn, existing["id"], conversation.messages)
     return "updated"
+
+
+def supersede_gemini_exchanges(conn: sqlite3.Connection) -> int:
+    """Mark single exchanges that are now part of a whole chat. Returns how many are new.
+
+    Earlier versions stored every exchange of Google Takeout as a conversation of its own.
+    These stay in the vault, but give way to the chat, which takes over their stars and tags.
+    An exchange with a message that the chat lacks is left alone.
+    """
+    found = conn.execute(
+        """
+        SELECT DISTINCT old.id, old.starred, chat.id AS chat_id, chat.external_id AS chat
+        FROM conversations chat
+        JOIN messages m ON m.conversation_id = chat.id
+        JOIN conversations old ON old.provider = 'gemini'
+            AND old.external_id = 'activity:' || substr(m.external_id, 1,
+                instr(m.external_id, ':') - 1)
+        WHERE chat.provider = 'gemini' AND chat.origin = 'web_export'
+            AND chat.external_id GLOB 'web:*' AND old.origin = 'web_export'
+            AND json_extract(old.metadata, '$.superseded_by') IS NULL
+            AND NOT EXISTS (
+                SELECT 1 FROM messages o WHERE o.conversation_id = old.id AND NOT EXISTS (
+                    SELECT 1 FROM messages n
+                    WHERE n.conversation_id = chat.id AND n.external_id = o.external_id))
+        ORDER BY old.id, chat.id
+        """
+    ).fetchall()
+    chats = {row["id"]: row for row in reversed(found)}  # the first chat, if there are several
+    for row in chats.values():
+        conn.execute(
+            "UPDATE conversations SET metadata = json_set(metadata, '$.superseded_by', ?) "
+            "WHERE id = ?",
+            (row["chat"], row["id"]),
+        )
+        if row["starred"]:
+            set_starred(conn, row["chat_id"], True)
+        conn.execute(
+            "INSERT INTO conversation_tags (conversation_id, tag_id) "
+            "SELECT ?, tag_id FROM conversation_tags WHERE conversation_id = ? "
+            "ON CONFLICT DO NOTHING",
+            (row["chat_id"], row["id"]),
+        )
+    return len(chats)
 
 
 def merge_order(stored: Sequence[str], incoming: Sequence[str]) -> list[str]:
@@ -382,9 +427,11 @@ _NOT_EMPTY = "EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)"
 
 # Threads that an application started by itself: subagents, the approval reviews of Codex,
 # workers of Claude projects, and local ones the user never wrote in. Imports are the user's
-# own choice, and a star is a sign that the user cares anyway.
+# own choice, and a star is a sign that the user cares anyway. What became part of another
+# conversation is hidden in any case, because that one has taken over the star.
 _INTERNAL = """
-    SELECT i.id FROM conversations i WHERE i.starred = 0 AND (
+    SELECT i.id FROM conversations i
+    WHERE json_extract(i.metadata, '$.superseded_by') IS NOT NULL OR i.starred = 0 AND (
         json_extract(i.metadata, '$.parent_thread_id') IS NOT NULL
         OR json_extract(i.metadata, '$.parent_session_id') IS NOT NULL
         OR json_extract(i.metadata, '$.coordinator_worker') = 1

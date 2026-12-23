@@ -99,6 +99,9 @@ def import_web_export(
             raise
         # What came before the damaged part is kept; importing again adds the rest.
         warnings.append(f"导入中断，只保存了前面的对话：{exc}")
+    if provider == "gemini" and outcomes:
+        with transaction(conn):
+            repository.supersede_gemini_exchanges(conn)
     if not outcomes:
         raise ExportError(warnings[0] if warnings else "导出包里没有找到对话")
     tally = Counter(outcomes.values())

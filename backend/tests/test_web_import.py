@@ -309,6 +309,86 @@ def test_gemini_attachments(registry: AdapterRegistry, tmp_path: Path) -> None:
     assert [a.filename for a in second.messages[0].attachments] == ["other.jpg"]
 
 
+CHAT_A = "https://gemini.google.com/app/00000000000000aa"
+CHAT_B = "https://gemini.google.com/app/00000000000000bb"
+
+
+def links(*urls: str) -> list[dict]:
+    return [{"name": url, "url": url} for url in urls]
+
+
+def test_gemini_chats_are_put_together_by_their_link(
+    registry: AdapterRegistry, tmp_path: Path
+) -> None:
+    same = "2026-01-01T00:02:00Z"
+    # The newest entry comes first, also within a second.
+    chat, alone = gemini(
+        tmp_path,
+        registry,
+        answered("Prompted Fourth", details=[{"name": CHAT_A}], time="2026-01-01T00:03:00Z"),
+        answered("Prompted Third", details=links(CHAT_A), time=same),
+        answered("Prompted Second", details=links(f"{CHAT_A}?target=agent"), time=same),
+        answered("Prompted Alone", details=links("https://example.com/app/00000000000000aa")),
+        answered("Prompted First", details=links(CHAT_A), time="2026-01-01T00:01:00Z"),
+    )
+    assert (chat.external_id, chat.title) == ("web:00000000000000aa", "First")
+    assert [m.content for m in chat.messages if m.role == "user"] == [
+        "First",
+        "Second",
+        "Third",
+        "Fourth",
+    ]
+    assert [m.role for m in chat.messages] == ["user", "assistant"] * 4
+    assert alone.external_id.startswith("activity:")
+
+
+def test_gemini_entries_with_several_chats_belong_to_the_first(
+    registry: AdapterRegistry, tmp_path: Path
+) -> None:
+    branch, original = gemini(
+        tmp_path,
+        registry,
+        answered("Prompted Both", details=links(CHAT_B, CHAT_A), time="2026-01-01T00:02:00Z"),
+        answered("Prompted Start", details=links(CHAT_A)),
+    )
+    assert (branch.external_id, len(branch.messages)) == ("web:00000000000000bb", 2)
+    assert (original.external_id, len(original.messages)) == ("web:00000000000000aa", 2)
+    # The link of the title is the more precise one.
+    [found] = gemini(
+        tmp_path, registry, answered("Prompted Q", titleUrl=CHAT_A, details=links(CHAT_B))
+    )
+    assert found.external_id == "web:00000000000000aa"
+
+
+def test_gemini_html_chats_are_linked_in_the_caption(
+    registry: AdapterRegistry, tmp_path: Path
+) -> None:
+    def entry(prompt: str, time: str, caption: str) -> str:
+        return (
+            '<div class="outer-cell"><div class="header-cell">Gemini Apps</div>'
+            f'<div class="content-cell">Prompted\xa0{prompt}<br>Jan 3, 2026, {time} PM GMT+8<br>'
+            f'<p>See <a href="{CHAT_B}">this chat</a></p></div>'
+            f'<div class="content-cell"></div><div class="content-cell">{caption}</div></div>'
+        )
+
+    link = f'<b>Details:</b><br><a href="{CHAT_A}?target=agent">link</a>'
+    other = f'<a href="{CHAT_B}">other</a>'
+    file = tmp_path / "MyActivity.html"
+    file.write_text(
+        "<html>"
+        + entry("Second", "6:01:00", link + other)
+        + entry("First", "6:00:00", link)
+        + entry("Alone", "5:00:00", "<b>Products:</b><br>Gemini Apps")
+        + "</html>",
+        encoding="utf-8",
+    )
+    chat, alone = registry.get("gemini").parse_web_export(file)
+    assert (chat.external_id, chat.title) == ("web:00000000000000aa", "First")
+    assert [m.content for m in chat.messages if m.role == "user"] == ["First", "Second"]
+    assert CHAT_B in chat.messages[1].content
+    assert alone.external_id.startswith("activity:")
+
+
 def test_gemini_ids_do_not_depend_on_the_notes(registry: AdapterRegistry, tmp_path: Path) -> None:
     # What earlier versions imported is updated, not imported a second time.
     [found] = gemini(

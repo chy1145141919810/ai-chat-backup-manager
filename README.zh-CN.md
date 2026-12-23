@@ -82,7 +82,8 @@ ai-chat-backup serve
 
 - 文件和图片本身。保险库只记录名称、大小等信息。
 - ChatGPT 中编辑前的旧消息。只导入 ChatGPT 当前显示的分支。
-- Google Takeout 的对话边界。它记录的是一问一答，只有记录里带有对话链接时才会合并成一段对话。
+- Google Takeout 中少数记录的对话归属。它记录的是一问一答，带有会话链接的问答会自动合并为多轮对话，
+  没有会话链接的记录（如独立的 Canvas）各自保留为一条。
 
 Claude 和 Gemini（Google Takeout）的导入已用真实导出包验证，ChatGPT 的导入目前只用合成文件测试过。如果你的导出包无法导入，欢迎
 [提交 Issue](https://github.com/chy1145141919810/ai-chat-backup-manager/issues/new/choose)，但请不要附上导出包。

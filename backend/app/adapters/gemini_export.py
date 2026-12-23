@@ -1,7 +1,7 @@
 """Gemini chats from Google Takeout (`My Activity`, as JSON or HTML).
 
 Takeout exports a log of single exchanges, not conversations. Exchanges are put together
-only when the link of an entry names the chat they belong to. Otherwise each one becomes a
+only when an entry links to the chat it belongs to. Otherwise each one becomes a
 conversation of its own: guessing from the time of day would mix up topics, and would give
 other results once Google removes old activity from later exports.
 
@@ -152,7 +152,9 @@ def _exchanges(export: ExportFile, name: str) -> Iterator[Exchange | None]:
 
 
 def _conversation(external_id: str, exchanges: Iterable[Exchange]) -> CanonicalConversation:
-    ordered = sorted(exchanges, key=lambda e: e.at.timestamp() if e.at else 0.0)
+    # Takeout lists the newest entry first, which decides between equal times.
+    newest_last = reversed(list(exchanges))
+    ordered = sorted(newest_last, key=lambda e: e.at.timestamp() if e.at else 0.0)
     log = MessageLog()
     for exchange in ordered:
         key = exchange.key()
@@ -206,7 +208,6 @@ def _from_json(record: dict[str, Any]) -> Iterator[Exchange | None]:
     if not raw_prompt and not reply:
         yield None
         return
-    chat = _CHAT_URL.match(clean_text(record.get("titleUrl")))
     names = [
         optional_text(as_dict(item).get("name") if isinstance(item, dict) else item)
         for item in [*as_list(record.get("attachedFiles")), record.get("imageFile")]
@@ -216,10 +217,18 @@ def _from_json(record: dict[str, Any]) -> Iterator[Exchange | None]:
         reply=reply,
         at=parse_time(record.get("time")),
         time_text=clean_text(record.get("time")),
-        chat_id=chat[1] if chat else None,
+        chat_id=_linked_chat(record),
         files=_file_names([name for name in names if name], noted_files),
         raw_prompt=raw_prompt,
     )
+
+
+def _linked_chat(record: dict[str, Any]) -> str | None:
+    """The chat of an entry. One that names several, after branching, belongs to the first."""
+    links = [record.get("titleUrl")]
+    for item in map(as_dict, as_list(record.get("details"))):
+        links += [item.get("url"), item.get("name")]
+    return next((match[1] for link in links if (match := _CHAT_URL.match(clean_text(link)))), None)
 
 
 def _split_notes(parts: Iterable[str]) -> tuple[list[str], list[str]]:
@@ -268,7 +277,7 @@ class _ActivityPage(HTMLParser):
     """Collects one exchange from every `outer-cell`.
 
     The first `content-cell` of an entry holds the prompt, the date and the answer, in this
-    order. The heading and the caption name the product.
+    order. The heading and the caption name the product, and the caption links to the chat.
     """
 
     def __init__(self) -> None:
@@ -309,6 +318,12 @@ class _ActivityPage(HTMLParser):
                 self._cell_depth = self._depth
                 self._cells += 1
                 return
+        # Links in the answer may lead to any chat, so they say nothing about this one.
+        in_caption = self._cell_depth is not None and self._cells > 1
+        in_prompt = self._in_main_cell() and self._time_text is None
+        if tag == "a" and self._chat_id is None and (in_caption or in_prompt):
+            match = _CHAT_URL.match((values.get("href") or "").strip())
+            self._chat_id = match[1] if match else None
         if not self._in_main_cell():
             return
         if self._time_text is not None:
@@ -316,10 +331,7 @@ class _ActivityPage(HTMLParser):
         elif tag == "br":
             if not self._take_time():
                 self._prompt += "\n"
-        elif tag == "a":
-            match = _CHAT_URL.match(values.get("href") or "")
-            self._chat_id = match[1] if match else self._chat_id
-        elif tag not in ("span", "b", "i", "em", "strong", "img"):
+        elif tag not in ("a", "span", "b", "i", "em", "strong", "img"):
             # The answer begins; a date in an unknown language stays as text.
             if not self._take_time(anything=True):
                 self._time_text = ""

@@ -37,7 +37,7 @@ from app.adapters.local_files import (
     to_json,
     walk_files,
 )
-from app.workspaces import comparable_path, innermost, strip_extended_prefix
+from app.workspaces import comparable_path, innermost, is_scratch_folder, strip_extended_prefix
 
 _FOLDERS = ("sessions", "archived_sessions")
 _SUFFIXES = (".jsonl", ".jsonl.zst")
@@ -289,8 +289,10 @@ def _parse(
     cwd = optional_text(thread.get("cwd"))
     workspace = workspace or (strip_extended_prefix(cwd) if cwd else None)
     project = innermost(cwd or workspace, projects) if cwd or workspace else None
+    scratch = not project and is_scratch_folder(workspace)
     metadata = {
         "cwd": workspace if project else None,
+        "scratch_cwd": workspace if scratch else None,
         "archived": bool(thread.get("archived")) or "archived_sessions" in files[-1].parts,
         "git_branch": optional_text(thread.get("git_branch"))
         or optional_text(as_dict(meta.get("git")).get("branch")),
@@ -301,7 +303,7 @@ def _parse(
         external_id=thread_id,
         title=_thread_title(thread) or first_user_text,
         category="project" if project else "code",
-        workspace=project or workspace,
+        workspace=project or (None if scratch else workspace),
         model=model or optional_text(thread.get("model")),
         source_path=clean_text(str(files[-1])),
         created_at=parse_time(meta.get("timestamp"))

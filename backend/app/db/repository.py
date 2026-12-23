@@ -24,6 +24,7 @@ from app.adapters.base import (
     UnchangedConversation,
 )
 from app.db.cjk import is_cjk_pair
+from app.workspaces import is_scratch_folder
 
 UpsertOutcome = Literal["created", "updated", "unchanged"]
 
@@ -316,11 +317,15 @@ def refresh(conn: sqlite3.Connection, provider: str, event: UnchangedConversatio
     old = json.loads(row["metadata"])
     metadata = dict(old)
     if event.workspace and event.workspace != workspace:
-        if workspace:
-            metadata.setdefault("cwd", workspace)
+        folder = metadata.pop("scratch_cwd", None) or workspace
+        if folder:
+            metadata.setdefault("cwd", folder)
         workspace = event.workspace
     elif category != "project" and "cwd" in metadata:
         workspace = metadata.pop("cwd")
+        if is_scratch_folder(workspace):
+            metadata["scratch_cwd"] = workspace
+            workspace = None
     metadata = {k: v for k, v in {**metadata, **event.metadata}.items() if v is not None}
     title = event.title or row["title"]
     if (title, category, workspace, metadata) == (

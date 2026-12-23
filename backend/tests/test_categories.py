@@ -55,6 +55,11 @@ def test_the_innermost_project_wins() -> None:
         ("/home/demo/scratch-2026-01-31-0a1b2c/", True),
         ("/home/demo/scratch-workspaces/x", True),
         ("scratch-2026-01-31-ff", True),
+        ("C:\\Demo\\Codex\\2026-01-31\\new-chat", True),
+        ("\\\\?\\C:\\Demo\\codex\\2026-01-31\\new-chat\\", True),
+        ("/home/demo/Codex/2026-01-31", False),
+        ("/home/demo/Codex/2026-01-31/new-chat/src", False),
+        ("/home/demo/my-codex/2026-01-31/new-chat", False),
         ("/home/demo/scratch-pad", False),
         ("/home/demo/my-scratch-2026-01-31-ff", False),
         ("/home/demo/scratch-2026-01-31-ff/app", False),
@@ -89,6 +94,7 @@ def table(path: Path, name: str, columns: str, *rows: tuple) -> None:
 # --- Codex ----------------------------------------------------------------------------
 
 CWD = "C:\\Demo\\App\\src"
+DATED = "C:\\Demo\\Codex\\2026-01-31\\new-chat"
 
 
 @pytest.fixture
@@ -151,6 +157,31 @@ def test_codex_projects_reach_archived_threads(
     assert messages(conn) == before
 
 
+def test_dated_codex_folders_are_no_workspaces(
+    conn, registry, store, codex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = next(codex.rglob("rollout-*.jsonl"))
+    text = file.read_text(encoding="utf-8")
+    file.write_text(text.replace(json.dumps(CWD), json.dumps(DATED)), encoding="utf-8")
+    age(file)
+    state = codex / "state_5.sqlite"
+    table(state, "threads", "id, name, cwd", (THREAD, "Name", f"\\\\?\\{DATED}"))
+    scratch = ("code", None, {"scratch_cwd": DATED})
+    codex_projects(codex, ("Other", "D:\\Other"))
+    sync(conn, registry, store, "chatgpt", codex)
+    assert row(conn, THREAD) == scratch
+
+    # A project may contain such a folder. Moving in and out needs no reading either.
+    monkeypatch.setattr("app.adapters.chatgpt._parse", lambda *_: pytest.fail("parsed"))
+    assert sync(conn, registry, store, "chatgpt", codex)["updated"] == 0
+    codex_projects(codex, ("Demo", "C:\\Demo"))
+    sync(conn, registry, store, "chatgpt", codex)
+    assert row(conn, THREAD) == ("project", "Demo", {"cwd": DATED})
+    codex_projects(codex, ("Other", "D:\\Other"))
+    sync(conn, registry, store, "chatgpt", codex)
+    assert row(conn, THREAD) == scratch
+
+
 @pytest.mark.parametrize(
     ("fields", "category"),
     [
@@ -177,12 +208,64 @@ def test_scratch_folders_are_no_workspaces(conn, registry, store, tmp_path: Path
     assert row(conn, SESSION) == ("code", None, {"scratch_cwd": SCRATCH})
 
 
+@pytest.mark.parametrize(
+    ("prompts", "category"),
+    [
+        (['<wake reason="mention">Synthetic</wake>'], "project"),
+        (["\n<project_claude_message>Synthetic</project_claude_message>"], "project"),
+        (["Prompt", "<coordinator-relay>Synthetic</coordinator-relay>"], "project"),
+        (["What does <wake> mean?"], "code"),
+        (["<wakeup>Synthetic</wakeup>"], "code"),
+    ],
+)
+def test_sessions_of_the_coordinator_belong_to_projects(
+    conn, registry, store, tmp_path: Path, prompts: list[str], category: str
+) -> None:
+    root = tmp_path / "claude"
+    file = write_session(root)
+    record = json.loads(file.read_text(encoding="utf-8"))
+    lines = [
+        json.dumps({**record, "uuid": f"u{i}", "message": {"role": "user", "content": text}})
+        for i, text in enumerate(prompts)
+    ]
+    file.write_text("\n".join(lines), encoding="utf-8")
+    sync(conn, registry, store, "claude", root)
+    assert row(conn, SESSION)[0] == category
+
+
+def test_migration_finds_sessions_of_the_coordinator(tmp_path: Path) -> None:
+    conn = open_database(tmp_path / "store")
+    cases = {
+        "wake": (["<wake>Synthetic</wake>", "x"], "local", "project"),
+        "relay": (["<coordinator-relay>x</coordinator-relay>"], "local", "project"),
+        "message": (["<project_claude_message a='b'>x"], "local", "project"),
+        "similar": (["<wakeup>x</wakeup>"], "local", "code"),
+        "plain": (["Prompt"], "local", "code"),
+        "empty": ([], "local", "code"),
+        "web": (["<wake>Synthetic</wake>"], "web_export", "chat"),
+    }
+    for name, (texts, origin, category) in cases.items():
+        found = [
+            CanonicalMessage(external_id=str(i), role="user", content=text)
+            for i, text in enumerate(texts)
+        ]
+        before = "chat" if category == "chat" else "code"
+        add(conn, name, origin=origin, category=before, messages=found)
+    conn.execute("PRAGMA user_version = 6")
+    assert migrate(conn) == 7
+    assert {name: row(conn, name)[0] for name in cases} == {
+        name: category for name, (_, _, category) in cases.items()
+    }
+    conn.close()
+
+
 def test_migration_sorts_archived_conversations(tmp_path: Path) -> None:
     conn = open_database(tmp_path / "store")
     cases = [
         ("claude", "local", "scratch", SCRATCH),
         ("claude", "local", "folder", "C:\\Demo"),
-        ("chatgpt", "local", "codex", SCRATCH),
+        ("chatgpt", "local", "codex", DATED),
+        ("chatgpt", "local", "codex-folder", "C:\\Demo"),
         ("claude", "web_export", "chat", None),
         ("claude", "web_export", "cloud:p:main", "Demo"),
     ]
@@ -193,11 +276,12 @@ def test_migration_sorts_archived_conversations(tmp_path: Path) -> None:
     conn.execute("PRAGMA user_version = 5")
     conn.close()
     conn = connect(tmp_path / "store")
-    assert migrate(conn) == 6
+    assert migrate(conn) == 7
     assert {name: row(conn, name) for _, _, name, _ in cases} == {
         "scratch": ("code", None, {"scratch_cwd": SCRATCH}),
         "folder": ("code", "C:\\Demo", {}),
-        "codex": ("code", SCRATCH, {}),
+        "codex": ("code", None, {"scratch_cwd": DATED}),
+        "codex-folder": ("code", "C:\\Demo", {}),
         "chat": ("chat", None, {}),
         "cloud:p:main": ("project", "Demo", {}),
     }
@@ -297,7 +381,7 @@ def test_importing_again_brings_the_titles(conn, registry, tmp_path: Path) -> No
 
 def add(conn: sqlite3.Connection, name: str, *, provider: str = "claude", **fields: object) -> int:
     message = CanonicalMessage(external_id="m", role="user", content="needle")
-    conversation = CanonicalConversation(external_id=name, messages=[message], **fields)
+    conversation = CanonicalConversation(**{"external_id": name, "messages": [message], **fields})
     with transaction(conn):
         repository.upsert_conversation(conn, conversation, provider=provider)
     return conn.execute("SELECT id FROM conversations WHERE external_id = ?", (name,)).fetchone()[0]

@@ -36,7 +36,7 @@ from app.adapters.local_files import (
     walk_files,
 )
 from app.security import is_sensitive_path
-from app.titles import fallback_title, prompt_title
+from app.titles import fallback_title, is_envelope, prompt_title
 from app.workspaces import is_scratch_folder
 
 _UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
@@ -129,6 +129,7 @@ def _parse(file: Path, project: str, external_id: str | None) -> CanonicalConver
     title: str | None = None
     spare_title: str | None = None
     custom_title: str | None = None
+    in_project = False
     model: str | None = None
     first_time: datetime | None = None
     last_time: datetime | None = None
@@ -197,6 +198,7 @@ def _parse(file: Path, project: str, external_id: str | None) -> CanonicalConver
             else:
                 text = blocks_text(block)
                 if block_type == "text":
+                    in_project = in_project or is_envelope(text)
                     title = title or prompt_title(text)
                     spare_title = spare_title or fallback_title(text)
                 log.add(block_id, "user", text, created_at=at, metadata=metadata)
@@ -211,6 +213,7 @@ def _parse(file: Path, project: str, external_id: str | None) -> CanonicalConver
     return CanonicalConversation(
         external_id=external_id or session or file.stem,
         title=_read_title(_title_file(file)) or custom_title or title or spare_title,
+        category="project" if in_project else "code",
         workspace=workspace,
         model=model,
         source_path=clean_text(str(file)),

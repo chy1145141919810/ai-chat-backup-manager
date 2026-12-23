@@ -36,9 +36,14 @@ def shorten(text: str) -> str | None:
     return " ".join(text.split())[:TITLE_LENGTH].strip() or None
 
 
+def is_envelope(text: str | None) -> bool:
+    """Whether the coordinator of a Claude project sent this message."""
+    return _ENVELOPE.match(text or "") is not None
+
+
 def prompt_title(text: str) -> str | None:
     """The user's own words in ``text``, or None if there are none."""
-    if _ENVELOPE.match(text):
+    if is_envelope(text):
         found = [
             (match[2] or match[5] or "", match[3] or match[6] or "")
             for match in _FROM_USER.finditer(text)

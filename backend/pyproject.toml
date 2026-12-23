@@ -29,6 +29,7 @@ dev = [
 Repository = "https://github.com/chy1145141919810/ai-chat-backup-manager"
 
 [project.scripts]
+ai-chat-backup = "app.cli:main"
 aicbm = "app.cli:main"
 
 [tool.setuptools.dynamic]

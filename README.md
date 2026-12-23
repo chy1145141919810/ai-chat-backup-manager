@@ -4,8 +4,8 @@
 
 *A local-first, append-only vault for your Claude, ChatGPT and Gemini chat history.*
 
-> **当前状态：M1（开发中）。** 已支持增量备份 Codex、Claude Code 和 Antigravity 的本地会话。
-> 网页版导出文件的导入和正式界面还没有实现。
+> **当前状态：M2（开发中）。** 已支持增量备份 Codex、Claude Code 和 Antigravity 的本地会话，
+> 并提供检索、阅读、标注和导出界面。网页版导出文件的导入还没有实现。
 
 ## 设计原则
 
@@ -26,33 +26,34 @@ git clone https://github.com/chy1145141919810/ai-chat-backup-manager.git
 cd ai-chat-backup-manager
 ```
 
-后端：
+先构建界面：
+
+```bash
+cd frontend
+npm install
+npm run build
+cd ..
+```
+
+再安装并启动：
 
 ```bash
 cd backend
 python -m venv .venv
 source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -e ".[dev]"
-aicbm serve
+pip install -e .
+ai-chat-backup serve
 ```
 
-API 文档在 <http://127.0.0.1:8765/docs>。
+打开 <http://127.0.0.1:8765>，点击“立即增量同步”。API 文档在 <http://127.0.0.1:8765/docs>。
 
-前端（另开一个终端）：
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-打开 <http://127.0.0.1:5173>，页面会显示后端是否连通。
+开发前端时，保持后端运行，另开一个终端执行 `npm run dev`，然后打开 <http://127.0.0.1:5173>。
 
 ### 用合成数据试用
 
 设置环境变量 `AI_CHAT_ENABLE_MOCK=1` 后会多出一个 `mock` 来源。把它的路径指向
 `backend/tests/fixtures/mock_source` 的绝对路径（见下方配置），再运行
-`aicbm sync --provider mock`，就能得到两段虚构的对话。
+`ai-chat-backup sync --provider mock`，就能得到两段虚构的对话。
 
 ## 支持的数据源
 
@@ -70,10 +71,12 @@ npm run dev
 
 | 命令 | 作用 |
 | --- | --- |
-| `aicbm init` | 创建保险库，或升级已有保险库的结构 |
-| `aicbm serve` | 启动 API |
-| `aicbm sources` | 查看同步时会读取哪些目录 |
-| `aicbm sync` | 执行增量同步，可用 `--provider` 指定来源 |
+| `ai-chat-backup init` | 创建保险库，或升级已有保险库的结构 |
+| `ai-chat-backup serve` | 启动 API，并托管已构建的界面 |
+| `ai-chat-backup sources` | 查看同步时会读取哪些目录 |
+| `ai-chat-backup sync` | 执行增量同步，可用 `--provider` 指定来源 |
+
+`aicbm` 是同一命令的简写。
 
 ## 配置
 
@@ -115,17 +118,20 @@ paths = ["~/some-other-folder"]  # 填写后会替代自动探测
 | 方法与路径 | 作用 |
 | --- | --- |
 | `GET /health` | 健康检查 |
-| `GET /conversations` | 对话列表，支持筛选和分页 |
+| `GET /stats` | 各平台、工作区和标签的数量，以及最近的同步记录 |
+| `GET /conversations` | 对话列表，支持筛选和分页，`hide_empty=true` 隐藏空对话 |
 | `GET /conversations/{id}` | 对话详情 |
 | `PATCH /conversations/{id}` | 更新星标和标签 |
-| `GET /search?q=` | 全文检索，返回命中片段 |
+| `GET /search?q=` | 全文检索，筛选参数与列表相同，`include_tools=false` 排除工具输出 |
 | `POST /sync` | 增量同步 |
-| `POST /conversations/{id}/context` | 生成跨平台续聊 Markdown |
-| `GET /conversations/{id}/export?format=` | 导出 `markdown` 或 `json` |
+| `POST /conversations/{id}/context` | 生成跨平台续聊 Markdown，`last_n` 只取最近几条 |
+| `GET /conversations/{id}/export?format=` | 导出 `markdown` 或 `json`，`sanitize=true` 时脱敏 |
 | `GET`、`PUT /settings/sources` | 查看和修改来源设置 |
 
-检索时，多个词之间是“且”的关系，用双引号可以搜索带空格的短语。三个字符及以上的词走 FTS5 索引，
-更短的词（例如两个字的中文词）会退回到逐条扫描，数据量大时较慢。
+检索时，多个词之间是“且”的关系，用双引号可以搜索带空格的短语。三个字符及以上的词，以及两个字的
+中文、日文、韩文词都走 FTS5 索引。单个字和两个字母的词会逐条扫描，数据量大时较慢。
+
+从旧版本升级后，首次启动会为已有消息建立两字词索引。十几万条消息大约需要一分钟。
 
 ## 目录结构
 
@@ -136,6 +142,8 @@ backend/app/db/         连接、迁移脚本和读写方法
 backend/app/services/   同步流程与 Markdown 生成
 backend/app/config.py   配置和来源自动探测
 backend/app/security.py 凭据文件拦截与文本脱敏
+backend/app/frontend.py 托管构建好的界面
+docs/design/            界面设计规范与原型
 frontend/               React 前端
 ```
 

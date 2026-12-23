@@ -31,7 +31,8 @@ def init() -> None:
 
 @cli.command()
 def serve(port: Annotated[int, typer.Option(help="Port on 127.0.0.1")] = 8765) -> None:
-    """Start the API on this machine."""
+    """Start the API and, once it has been built, the web interface."""
+    typer.echo(f"AI Chat Backup Manager: http://127.0.0.1:{port}")
     uvicorn.run("app.main:create_app", factory=True, host="127.0.0.1", port=port)
 
 

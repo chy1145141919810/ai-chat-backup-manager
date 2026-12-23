@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from importlib import resources
 from pathlib import Path
 
 import pytest
@@ -461,10 +462,10 @@ def test_readonly_queries(tmp_path: Path) -> None:
 
 def test_vault_upgrades_from_the_first_schema(tmp_path: Path) -> None:
     path = tmp_path / "upgrade" / "store"
-    open_database(path).close()
-    with sqlite3.connect(path) as conn:
-        conn.execute("ALTER TABLE sync_runs DROP COLUMN warnings")
-        conn.execute("PRAGMA user_version = 1")
+    path.parent.mkdir()
+    script = resources.files("app.db").joinpath("migrations", "0001_initial.sql")
+    conn = sqlite3.connect(path)
+    conn.executescript(script.read_text(encoding="utf-8") + "PRAGMA user_version = 1;")
     conn.close()
     upgraded = open_database(path)
     assert upgraded.execute("SELECT COUNT(warnings) FROM sync_runs").fetchone()[0] == 0

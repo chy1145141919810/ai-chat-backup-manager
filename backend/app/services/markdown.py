@@ -83,18 +83,36 @@ def export_markdown(conversation: dict[str, Any]) -> str:
     return f"---\n{header}---\n\n" + "\n\n".join([f"# {title}", *messages]) + "\n"
 
 
+def sanitized(value: Any) -> Any:
+    """Redact every string of a conversation, leaving its structure alone."""
+    if isinstance(value, str):
+        return redact_text(value)
+    if isinstance(value, dict):
+        return {key: sanitized(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [sanitized(item) for item in value]
+    return value
+
+
 def continuation_context(
-    conversation: dict[str, Any], *, sanitize: bool, include_tools: bool
+    conversation: dict[str, Any],
+    *,
+    sanitize: bool,
+    include_tools: bool,
+    last_n: int | None = None,
 ) -> tuple[str, int]:
     """Text to paste into another assistant, and the number of messages it covers.
 
-    Reasoning is left out: it is internal to the model that produced it.
+    Reasoning is left out: it is internal to the model that produced it. ``last_n`` keeps
+    the most recent of the remaining messages.
     """
     messages = [
         message
         for message in conversation["messages"]
         if message["kind"] != "thinking" and (include_tools or not is_tool_message(message))
     ]
+    if last_n is not None:
+        messages = messages[-last_n:]
     title = conversation["title"] or "Untitled conversation"
     parts = [
         f"# Continue this conversation: {title}",

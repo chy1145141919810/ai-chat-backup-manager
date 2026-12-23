@@ -24,6 +24,52 @@ class Health(BaseModel):
     schema_version: int
 
 
+class SyncRun(BaseModel):
+    id: int
+    provider: str
+    status: Literal["running", "success", "partial", "failed", "skipped"]
+    started_at: datetime
+    finished_at: datetime | None
+    seen: int
+    created: int
+    updated: int
+    unchanged: int
+    marked_missing: int
+    warnings: int
+    detail: str | None
+
+
+class ProviderCount(BaseModel):
+    provider: str
+    total: int
+    non_empty: int
+
+
+class WorkspaceCount(BaseModel):
+    workspace: str
+    total: int
+    non_empty: int
+
+
+class TagCount(BaseModel):
+    name: str
+    count: int
+
+
+class Stats(BaseModel):
+    vault_dir: Path
+    total_conversations: int
+    non_empty_conversations: int
+    total_messages: int
+    starred_count: int
+    tombstone_count: int = Field(description="Conversations whose source has disappeared")
+    provider_counts: list[ProviderCount]
+    top_workspaces: list[WorkspaceCount]
+    tags: list[TagCount]
+    last_sync_at: datetime | None
+    last_runs: list[SyncRun] = Field(description="The latest finished run of each provider")
+
+
 class Attachment(BaseModel):
     id: int
     external_id: str
@@ -111,21 +157,6 @@ class SyncRequest(_Request):
     providers: list[str] | None = Field(default=None, description="All providers when omitted")
 
 
-class SyncRun(BaseModel):
-    id: int
-    provider: str
-    status: Literal["running", "success", "partial", "failed", "skipped"]
-    started_at: datetime
-    finished_at: datetime | None
-    seen: int
-    created: int
-    updated: int
-    unchanged: int
-    marked_missing: int
-    warnings: int
-    detail: str | None
-
-
 class SyncResponse(BaseModel):
     runs: list[SyncRun]
 
@@ -133,6 +164,7 @@ class SyncResponse(BaseModel):
 class ContextRequest(_Request):
     sanitize: bool = True
     include_tools: bool = False
+    last_n: int | None = Field(default=None, ge=1, description="Only the latest messages")
 
 
 class ContextResponse(BaseModel):

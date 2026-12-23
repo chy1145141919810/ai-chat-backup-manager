@@ -1,15 +1,87 @@
-import type { Health } from './types';
+import type {
+  ContextRequest,
+  ContextResponse,
+  ConversationDetail,
+  ConversationPage,
+  ConversationQuery,
+  ConversationUpdate,
+  ExportFormat,
+  SearchPage,
+  SearchQuery,
+  SourcesResponse,
+  SourcesUpdate,
+  Stats,
+  SyncResponse,
+} from './types';
 
 const BASE_URL = '/api/v1';
 
+/** FastAPI reports either a message or a list of validation errors. */
+function describe(body: unknown): string | null {
+  const detail = (body as { detail?: unknown } | null)?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail.map((item: { msg?: string }) => item.msg?.replace('Value error, ', '') ?? '').join('；');
+  }
+  return null;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${BASE_URL}${path}`, init);
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}${path}`, init);
+  } catch (error) {
+    if (init?.signal?.aborted) throw error;
+    throw new Error('无法连接后端，请确认 ai-chat-backup serve 正在运行', { cause: error });
+  }
   if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`);
+    const body: unknown = await response.json().catch(() => null);
+    throw new Error(describe(body) ?? `请求失败（HTTP ${response.status}）`);
   }
   return (await response.json()) as T;
 }
 
-export function getHealth(signal?: AbortSignal): Promise<Health> {
-  return request<Health>('/health', { signal });
+function send<T>(method: string, path: string, body: unknown, signal?: AbortSignal): Promise<T> {
+  return request<T>(path, {
+    method,
+    signal,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
 }
+
+function queryString(params: object): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) search.set(key, String(value));
+  }
+  return search.toString();
+}
+
+export const getStats = (signal?: AbortSignal) => request<Stats>('/stats', { signal });
+
+export const listConversations = (query: ConversationQuery, signal?: AbortSignal) =>
+  request<ConversationPage>(`/conversations?${queryString(query)}`, { signal });
+
+export const searchMessages = (query: SearchQuery, signal?: AbortSignal) =>
+  request<SearchPage>(`/search?${queryString(query)}`, { signal });
+
+export const getConversation = (id: number, signal?: AbortSignal) =>
+  request<ConversationDetail>(`/conversations/${id}`, { signal });
+
+export const updateConversation = (id: number, update: ConversationUpdate) =>
+  send<ConversationDetail>('PATCH', `/conversations/${id}`, update);
+
+export const createContext = (id: number, options: ContextRequest, signal?: AbortSignal) =>
+  send<ContextResponse>('POST', `/conversations/${id}/context`, options, signal);
+
+export const runSync = () => send<SyncResponse>('POST', '/sync', {});
+
+export const getSources = (signal?: AbortSignal) =>
+  request<SourcesResponse>('/settings/sources', { signal });
+
+export const putSources = (update: SourcesUpdate) =>
+  send<SourcesResponse>('PUT', '/settings/sources', update);
+
+export const exportUrl = (id: number, format: ExportFormat, sanitize: boolean) =>
+  `${BASE_URL}/conversations/${id}/export?${queryString({ format, sanitize })}`;

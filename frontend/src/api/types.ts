@@ -16,6 +16,39 @@ export interface Health {
   schema_version: number;
 }
 
+export interface ProviderCount {
+  provider: ProviderId;
+  total: number;
+  non_empty: number;
+}
+
+export interface WorkspaceCount {
+  workspace: string;
+  total: number;
+  non_empty: number;
+}
+
+export interface TagCount {
+  name: string;
+  count: number;
+}
+
+export interface Stats {
+  vault_dir: string;
+  total_conversations: number;
+  non_empty_conversations: number;
+  total_messages: number;
+  starred_count: number;
+  /** Conversations whose source has disappeared. */
+  tombstone_count: number;
+  provider_counts: ProviderCount[];
+  top_workspaces: WorkspaceCount[];
+  tags: TagCount[];
+  last_sync_at: Timestamp | null;
+  /** The latest finished run of each provider. */
+  last_runs: SyncRun[];
+}
+
 export interface Attachment {
   id: number;
   external_id: string;
@@ -72,13 +105,27 @@ export interface ConversationPage {
   offset: number;
 }
 
-/** Query parameters of GET /conversations. */
-export interface ConversationQuery {
+/** Filters shared by GET /conversations and GET /search. */
+export interface ConversationFilters {
   provider?: ProviderId;
   workspace?: string;
   tag?: string;
   starred?: boolean;
   source_missing?: boolean;
+}
+
+/** Query parameters of GET /conversations. */
+export interface ConversationQuery extends ConversationFilters {
+  hide_empty?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+/** Query parameters of GET /search. */
+export interface SearchQuery extends ConversationFilters {
+  q: string;
+  /** Defaults to true. */
+  include_tools?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -139,6 +186,8 @@ export interface ContextRequest {
   sanitize?: boolean;
   /** Defaults to false. */
   include_tools?: boolean;
+  /** Only the latest messages; all of them when omitted. */
+  last_n?: number;
 }
 
 export interface ContextResponse {

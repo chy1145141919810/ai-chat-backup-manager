@@ -1,0 +1,78 @@
+import type { Stats } from '../api/types';
+import { formatCount, formatTime, shortenHome } from '../lib/format';
+import { toggleTheme, useTheme } from '../lib/hooks';
+
+export function TopGlobalBar({
+  stats,
+  syncing,
+  onSync,
+  onOpenSettings,
+  onShowWarnings,
+}: {
+  stats: Stats | undefined;
+  syncing: boolean;
+  onSync: () => void;
+  onOpenSettings: () => void;
+  onShowWarnings: () => void;
+}) {
+  const theme = useTheme();
+  const runs = stats?.last_runs ?? [];
+  const failed = runs.some((run) => run.status === 'failed');
+  const warnings = runs.reduce((sum, run) => sum + run.warnings, 0);
+  const attention = failed || warnings > 0;
+  const summary = stats
+    ? `已保护 ${formatCount(stats.total_conversations)} 条对话 · ` +
+      (stats.last_sync_at ? `${formatTime(stats.last_sync_at)} 同步` : '尚未同步')
+    : '正在读取保险库…';
+  const dot = syncing ? 'bg-link animate-pulse' : attention ? 'bg-warning' : 'bg-success';
+  const pill =
+    'border-border bg-card text-muted inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs';
+  return (
+    <header className="border-border bg-sidebar flex flex-wrap items-center justify-between gap-3 border-b px-4 py-2.5">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <div
+          aria-hidden
+          className="bg-primary text-primary-foreground flex size-7 shrink-0 items-center justify-center rounded-lg text-xs font-bold"
+        >
+          AC
+        </div>
+        <div className="min-w-0">
+          <h1 className="font-semibold">AI Chat Backup Manager</h1>
+          <p className="text-muted truncate text-xs">
+            本地只增不删保险库{stats && ` · ${shortenHome(stats.vault_dir)}`}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {attention && !syncing ? (
+          <button type="button" className={pill} onClick={onShowWarnings}>
+            <span aria-hidden className={`size-2 rounded-full ${dot}`} />
+            {summary} ·{' '}
+            <span className="text-warning-text">
+              {failed ? '上次同步有失败' : `${warnings} 条告警`}
+            </span>
+          </button>
+        ) : (
+          <span role="status" className={pill}>
+            <span aria-hidden className={`size-2 rounded-full ${dot}`} />
+            {syncing ? '正在同步…' : summary}
+          </span>
+        )}
+        <button
+          type="button"
+          className="btn"
+          onClick={toggleTheme}
+          aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
+        >
+          {theme === 'dark' ? '☀ 浅色' : '☾ 深色'}
+        </button>
+        <button type="button" className="btn" onClick={onOpenSettings}>
+          源目录设置
+        </button>
+        <button type="button" className="btn btn-primary" onClick={onSync} disabled={syncing}>
+          {syncing ? '同步中…' : '立即增量同步'}
+        </button>
+      </div>
+    </header>
+  );
+}

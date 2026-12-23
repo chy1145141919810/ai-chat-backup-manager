@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Chat Backup Manager — UI Design Prototype</title>
+  <style>
+    :root {
+      --background: #f8fafc;
+      --content: #ffffff;
+      --card: #ffffff;
+      --sidebar: #f1f5f9;
+      --border: #e2e8f0;
+      --foreground: #0f172a;
+      --muted-foreground: #64748b;
+      --placeholder: #94a3b8;
+      --code-foreground: #0f172a;
+      --primary: #0f172a;
+      --primary-foreground: #f8fafc;
+      --accent: #e2e8f0;
+      --link: #2563eb;
+      --success: #16a34a;
+      --warning: #d97706;
+      --error: #dc2626;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #0b0f17;
+        --content: #111827;
+        --card: #151c2c;
+        --sidebar: #0f1522;
+        --border: #1f2937;
+        --foreground: #f1f5f9;
+        --muted-foreground: #94a3b8;
+        --placeholder: #64748b;
+        --code-foreground: #e2e8f0;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --accent: #1e293b;
+        --link: #60a5fa;
+        --success: #22c55e;
+        --warning: #f59e0b;
+        --error: #ef4444;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 14px;
+      background: var(--background);
+      color: var(--foreground);
+    }
+    .app { display: flex; flex-direction: column; min-height: 100vh; max-width: 1480px; margin: 0 auto; border-inline: 1px solid var(--border); }
+    .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--border); background: var(--sidebar); }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .logo { width: 28px; height: 28px; border-radius: 8px; background: var(--primary); color: var(--primary-foreground); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
+    .muted { color: var(--muted-foreground); font-size: 12px; }
+    .mono { font-family: "Cascadia Code", "JetBrains Mono", Consolas, monospace; }
+    .btn { padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 500; border: 1px solid var(--border); background: var(--card); color: var(--foreground); cursor: pointer; }
+    .btn:hover { background: var(--accent); }
+    .btn-primary { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+    .btn-primary:hover { opacity: 0.9; background: var(--primary); }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); }
+    .dot { width: 8px; height: 8px; border-radius: 999px; display: inline-block; flex-shrink: 0; }
+    .dot-claude { background: #d97757; }
+    .dot-chatgpt { background: #10a37f; }
+    .dot-gemini { background: #4285f4; }
+    .dot-ok { background: var(--success); }
+    .workspace { display: flex; flex: 1; min-height: 0; }
+    .sidebar { width: 228px; flex-shrink: 0; border-right: 1px solid var(--border); background: var(--sidebar); padding: 12px; display: flex; flex-direction: column; justify-content: space-between; gap: 16px; }
+    .nav-group-title { font-size: 12px; font-weight: 600; color: var(--muted-foreground); padding: 0 8px 6px; }
+    .nav-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; padding: 6px 10px; border-radius: 6px; border: 0; background: transparent; color: var(--muted-foreground); font-size: 12px; cursor: pointer; text-align: left; }
+    .nav-btn:hover { background: var(--card); color: var(--foreground); }
+    .nav-btn.active { background: var(--accent); color: var(--foreground); font-weight: 600; }
+    .list-pane { width: 360px; flex-shrink: 0; border-right: 1px solid var(--border); background: var(--content); display: flex; flex-direction: column; }
+    .search-box { padding: 12px; border-bottom: 1px solid var(--border); background: var(--card); display: flex; flex-direction: column; gap: 8px; }
+    .search-input { width: 100%; padding: 7px 10px; font-size: 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--background); color: var(--foreground); }
+    .conv-list { flex: 1; overflow-y: auto; }
+    .conv-item { padding: 12px; border-bottom: 1px solid var(--border); cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+    .conv-item:hover { background: var(--card); }
+    .conv-item.active { background: var(--accent); }
+    .badge { display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 4px; font-size: 12px; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); }
+    .badge-warn { border-color: var(--warning); color: var(--warning); background: transparent; font-weight: 500; }
+    .detail-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--background); }
+    .reader-header { padding: 16px; border-bottom: 1px solid var(--border); background: var(--card); display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+    .reader-body { flex: 1; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 14px; max-width: 860px; width: 100%; margin: 0 auto; }
+    .msg-card { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: var(--content); display: flex; flex-direction: column; gap: 10px; }
+    .msg-card.user { background: var(--card); }
+    details.fold { border: 1px solid var(--border); border-radius: 6px; background: var(--background); font-size: 12px; }
+    details.fold summary { padding: 7px 10px; cursor: pointer; color: var(--muted-foreground); font-weight: 500; list-style: none; }
+    details.fold .fold-body { padding: 8px 12px; border-top: 1px solid var(--border); color: var(--muted-foreground); line-height: 1.6; }
+    pre.code { margin: 0; padding: 12px; overflow-x: auto; font-size: 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--background); color: var(--code-foreground); }
+    .vault-card { padding: 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); font-size: 12px; display: flex; flex-direction: column; gap: 4px; }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.5); align-items: center; justify-content: center; padding: 16px; z-index: 50; }
+    .modal-backdrop.open { display: flex; }
+    .modal { width: 100%; max-width: 640px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); overflow: hidden; }
+    mark { background: var(--warning); color: #0f172a; padding: 0 2px; border-radius: 2px; }
+    @media (max-width: 900px) { .sidebar { display: none; } }
+    @media (max-width: 640px) {
+      .list-pane { width: 100%; }
+      .detail-pane { display: none; }
+      .workspace.show-detail .list-pane { display: none; }
+      .workspace.show-detail .detail-pane { display: flex; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="logo">AC</div>
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <strong>AI Chat Backup Manager</strong>
+            <span class="badge mono">v0.2 Design</span>
+          </div>
+          <div class="muted">本地只增不删保险库 · ~/AIChatVault</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <span class="pill" id="sync-pill">
+          <span class="dot dot-ok"></span>
+          <span>已保护 1,475 条对话 · 刚刚同步</span>
+        </span>
+        <button class="btn" id="btn-settings">源目录设置</button>
+        <button class="btn btn-primary" id="btn-sync">立即增量同步</button>
+      </div>
+    </header>
+
+    <div class="workspace" id="workspace">
+      <aside class="sidebar">
+        <div style="display:flex;flex-direction:column;gap:18px;">
+          <div>
+            <div class="nav-group-title">视图</div>
+            <div id="view-nav"></div>
+          </div>
+          <div>
+            <div class="nav-group-title">AI 平台来源</div>
+            <div id="provider-nav"></div>
+          </div>
+          <div>
+            <div class="nav-group-title">工作区</div>
+            <div id="workspace-nav"></div>
+          </div>
+        </div>
+        <div class="vault-card">
+          <div class="row-between"><strong>保险库状态</strong><span style="color:var(--success);">Append-Only</span></div>
+          <div class="row-between muted"><span>凭据黑名单</span><span>已启用</span></div>
+          <div class="row-between muted"><span>已保底(源删)</span><span class="mono">2</span></div>
+        </div>
+      </aside>
+
+      <section class="list-pane">
+        <div class="search-box">
+          <input class="search-input" id="search-input" placeholder="全文检索：标题、正文、代码、标签（支持中英文）..." />
+          <div class="row-between muted">
+            <span id="list-count">共 3 条示例对话</span>
+            <div style="display:flex;gap:10px;">
+              <label style="cursor:pointer;"><input type="checkbox" id="chk-missing" /> 仅看源端已删</label>
+              <label style="cursor:pointer;"><input type="checkbox" id="chk-empty" /> 显示空对话</label>
+            </div>
+          </div>
+        </div>
+        <div class="conv-list" id="conv-list"></div>
+      </section>
+
+      <main class="detail-pane">
+        <div class="reader-header" id="reader-header"></div>
+        <div class="reader-body" id="reader-body"></div>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="ctx-modal">
+    <div class="modal">
+      <div class="row-between" style="padding:12px 16px;border-bottom:1px solid var(--border);">
+        <div>
+          <strong>一键跨平台续聊打包器</strong>
+          <div class="muted">生成脱敏上下文 Markdown，粘贴到任意 AI 工具继续对话</div>
+        </div>
+        <button class="btn" id="close-ctx">✕</button>
+      </div>
+      <div style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;">
+          <label><input type="checkbox" id="opt-sanitize" checked /> 自动脱敏（隐藏路径与密钥）</label>
+          <label><input type="checkbox" id="opt-tools" /> 包含工具调用摘要</label>
+        </div>
+        <textarea id="ctx-preview" rows="10" readonly class="mono" style="width:100%;padding:10px;border-radius:6px;border:1px solid var(--border);background:var(--background);color:var(--foreground);font-size:12px;"></textarea>
+        <div class="row-between">
+          <span id="ctx-msg" style="font-size:12px;color:var(--success);"></span>
+          <div style="display:flex;gap:8px;">
+            <button class="btn" id="cancel-ctx">关闭</button>
+            <button class="btn btn-primary" id="copy-ctx">复制到剪贴板</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const DATA = [
+      {
+        id: 1, provider: 'claude', label: 'Claude Code', model: 'claude-sonnet-4',
+        title: '设计 CJK 二字中文 FTS5 毫秒级检索索引', workspace: 'ai-chat-backup-manager',
+        updated: '今天 12:40', starred: true, missing: false, tags: ['SQLite', '检索'],
+        messages: [
+          { role: 'user', kind: 'text', time: '12:30', content: '如何在 SQLite 里让两个字的中文词也能走索引实现毫秒级检索？' },
+          { role: 'assistant', kind: 'thinking', time: '12:31', content: 'trigram 最小长度是 3，对 2 字中文词无效。可以额外维护一张 CJK bigram FTS5 虚表，将连续 CJK 字符按 2 字滑窗切分写入。' },
+          { role: 'assistant', kind: 'tool_call', tool: 'edit_file', time: '12:31', content: '{"path": "backend/app/db/migrations/0003_cjk_search.sql"}' },
+          { role: 'assistant', kind: 'text', time: '12:32', content: '新增一张基于 unicode61 的 CJK 二字切片 FTS5 索引表，即可将 17 万条消息的 2 字中文检索从 11 秒降至 50ms 以内。' }
+        ]
+      },
+      {
+        id: 2, provider: 'chatgpt', label: 'Codex / ChatGPT', model: 'gpt-5.3-codex',
+        title: 'Codex 分段 rollout.jsonl.zst 流式合并解析策略', workspace: 'ai-chat-backup-manager',
+        updated: '昨天 18:12', starred: true, missing: true, tags: ['Codex', '增量同步'],
+        messages: [
+          { role: 'user', kind: 'text', time: '18:05', content: '遇到同一个 thread 分散在多个 rollout 文件里怎么合并去重？' },
+          { role: 'assistant', kind: 'text', time: '18:06', content: '优先读取 state_*.sqlite 的 threads 映射表，兜底解析首行 session_meta 的 payload.id 分组，再按文件名排序流式合并。' }
+        ]
+      },
+      {
+        id: 3, provider: 'gemini', label: 'Antigravity / Gemini', model: 'Gemini 4 Neon',
+        title: 'AI Chat Backup Manager 开源三栏界面与 API 契约设计', workspace: 'ai-chat-backup-manager',
+        updated: '今天 13:02', starred: false, missing: false, tags: ['前端设计', '开源'],
+        messages: [
+          { role: 'user', kind: 'text', time: '13:00', content: '帮我把三栏界面的设计规范整理成开源仓库文档。' },
+          { role: 'assistant', kind: 'text', time: '13:01', content: '已完成三栏设计原型与 API 契约文档，支持明暗主题、源端已删保底徽标、可折叠思考过程以及一键脱敏跨平台续聊。' }
+        ]
+      }
+    ];
+
+    const state = { view: 'all', provider: 'all', workspace: 'all', q: '', onlyMissing: false, selected: 1 };
+    const dotOf = p => p === 'claude' ? 'dot-claude' : p === 'chatgpt' ? 'dot-chatgpt' : 'dot-gemini';
+    const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+    function filtered() {
+      const q = state.q.trim().toLowerCase();
+      return DATA.filter(c => {
+        if (state.view === 'starred' && !c.starred) return false;
+        if ((state.view === 'missing' || state.onlyMissing) && !c.missing) return false;
+        if (state.provider !== 'all' && c.provider !== state.provider) return false;
+        if (state.workspace !== 'all' && c.workspace !== state.workspace) return false;
+        if (q && !(c.title + ' ' + c.messages.map(m => m.content).join(' ')).toLowerCase().includes(q)) return false;
+        return true;
+      });
+    }
+
+    function render() {
+      const views = [
+        ['all', '全部对话', DATA.length],
+        ['starred', '星标收藏', DATA.filter(c => c.starred).length],
+        ['missing', '源端已删（已保底）', DATA.filter(c => c.missing).length]
+      ];
+      document.getElementById('view-nav').innerHTML = views.map(([id, name, cnt]) =>
+        `<button class="nav-btn ${state.view===id?'active':''}" data-v="${id}"><span>${name}</span><span class="mono">${cnt}</span></button>`
+      ).join('');
+      const provs = [['all','全部平台',''], ['claude','Claude','dot-claude'], ['chatgpt','ChatGPT / Codex','dot-chatgpt'], ['gemini','Gemini / Antigravity','dot-gemini']];
+      document.getElementById('provider-nav').innerHTML = provs.map(([id, name, dot]) => {
+        const cnt = id==='all'?DATA.length:DATA.filter(c=>c.provider===id).length;
+        return `<button class="nav-btn ${state.provider===id?'active':''}" data-p="${id}"><span style="display:flex;align-items:center;gap:8px;">${dot?`<span class="dot ${dot}"></span>`:''}${name}</span><span class="mono">${cnt}</span></button>`;
+      }).join('');
+      const wss = ['all', ...new Set(DATA.map(c => c.workspace))];
+      document.getElementById('workspace-nav').innerHTML = wss.map(w =>
+        `<button class="nav-btn ${state.workspace===w?'active':''}" data-w="${w}"><span>${w==='all'?'全部工作区':'# '+w}</span></button>`
+      ).join('');
+
+      const list = filtered();
+      document.getElementById('list-count').textContent = `匹配 ${list.length} 条对话`;
+      if (list.length && !list.some(c => c.id === state.selected)) state.selected = list[0].id;
+      document.getElementById('conv-list').innerHTML = list.map(c => `
+        <div class="conv-item ${c.id===state.selected?'active':''}" data-id="${c.id}">
+          <div class="row-between muted">
+            <span style="display:flex;align-items:center;gap:6px;color:var(--foreground);font-weight:500;">
+              <span class="dot ${dotOf(c.provider)}"></span>${esc(c.label)}
+            </span>
+            <span>${esc(c.updated)}</span>
+          </div>
+          <div style="font-weight:600;">${esc(c.title)}</div>
+          <div class="row-between">
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              ${c.missing ? '<span class="badge badge-warn">源端已删 · 已保底</span>' : ''}
+              ${c.tags.map(t => `<span class="badge">#${esc(t)}</span>`).join('')}
+            </div>
+            <span class="muted">${c.starred ? '★' : ''} ${c.messages.length} 条</span>
+          </div>
+        </div>
+      `).join('') || '<div class="muted" style="padding:24px;text-align:center;">无匹配对话</div>';
+
+      const cur = DATA.find(c => c.id === state.selected);
+      if (cur) {
+        document.getElementById('reader-header').innerHTML = `
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;" class="muted">
+              <span class="pill" style="color:var(--foreground);"><span class="dot ${dotOf(cur.provider)}"></span>${esc(cur.label)}</span>
+              <span class="mono">${esc(cur.model)}</span>
+              <span>· #${esc(cur.workspace)}</span>
+              ${cur.missing ? '<span class="badge badge-warn">原客户端已缺失 · 本地永久保底</span>' : ''}
+            </div>
+            <div style="font-size:16px;font-weight:600;">${esc(cur.title)}</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn" id="btn-star">${cur.starred ? '★ 已收藏' : '☆ 收藏'}</button>
+            <button class="btn" id="btn-export">导出 Markdown</button>
+            <button class="btn btn-primary" id="btn-ctx">复制续聊 Context</button>
+          </div>
+        `;
+        document.getElementById('reader-body').innerHTML = cur.messages.map((m, i) => {
+          if (m.kind === 'thinking') {
+            return `<details class="fold"><summary>▸ 思考过程 (Thinking)</summary><div class="fold-body">${esc(m.content)}</div></details>`;
+          }
+          if (m.kind === 'tool_call') {
+            return `<details class="fold"><summary>▸ 工具调用：<span class="mono" style="color:var(--link);">${esc(m.tool || 'tool')}</span></summary><div class="fold-body"><pre class="code">${esc(m.content)}</pre></div></details>`;
+          }
+          return `<article class="msg-card ${m.role==='user'?'user':''}">
+            <div class="row-between muted"><strong style="color:var(--foreground);">${m.role==='user'?'你 (User)':esc(cur.label)}</strong><span class="mono">#${i+1} · ${esc(m.time)}</span></div>
+            <div style="line-height:1.65;">${esc(m.content)}</div>
+          </article>`;
+        }).join('');
+        document.getElementById('btn-star').onclick = () => { cur.starred = !cur.starred; render(); };
+        document.getElementById('btn-ctx').onclick = () => {
+          document.getElementById('ctx-preview').value = `# Continue: ${cur.title}\n\n` + cur.messages.filter(m => m.kind==='text').map(m => `## ${m.role}\n${m.content}`).join('\n\n');
+          document.getElementById('ctx-msg').textContent = '';
+          document.getElementById('ctx-modal').classList.add('open');
+        };
+      }
+
+      document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { state.view = b.dataset.v; render(); });
+      document.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { state.provider = b.dataset.p; render(); });
+      document.querySelectorAll('[data-w]').forEach(b => b.onclick = () => { state.workspace = b.dataset.w; render(); });
+      document.querySelectorAll('[data-id]').forEach(el => el.onclick = () => { state.selected = Number(el.dataset.id); render(); });
+    }
+
+    document.getElementById('search-input').oninput = e => { state.q = e.target.value; render(); };
+    document.getElementById('chk-missing').onchange = e => { state.onlyMissing = e.target.checked; render(); };
+    document.getElementById('close-ctx').onclick = () => document.getElementById('ctx-modal').classList.remove('open');
+    document.getElementById('cancel-ctx').onclick = () => document.getElementById('ctx-modal').classList.remove('open');
+    document.getElementById('copy-ctx').onclick = () => {
+      navigator.clipboard?.writeText(document.getElementById('ctx-preview').value).catch(() => {});
+      document.getElementById('ctx-msg').textContent = '✓ 已复制到剪贴板';
+    };
+    render();
+  </script>
+</body>
+</html>

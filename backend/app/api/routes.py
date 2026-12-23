@@ -60,6 +60,11 @@ def health(conn: Connection) -> schemas.Health:
     return schemas.Health(version=__version__, schema_version=schema_version(conn))
 
 
+@router.get("/stats", response_model=schemas.Stats)
+def stats(request: Request, conn: Connection) -> dict[str, Any]:
+    return {"vault_dir": request.app.state.database_path.parent, **repository.vault_stats(conn)}
+
+
 @router.get("/conversations", response_model=schemas.ConversationPage)
 def list_conversations(
     conn: Connection,
@@ -68,10 +73,13 @@ def list_conversations(
     tag: str | None = None,
     starred: bool | None = None,
     source_missing: bool | None = None,
+    hide_empty: bool = False,
     limit: Limit = 50,
     offset: Offset = 0,
 ) -> dict[str, Any]:
-    filters = repository.ConversationFilter(provider, workspace, tag, starred, source_missing)
+    filters = repository.ConversationFilter(
+        provider, workspace, tag, starred, source_missing, hide_empty
+    )
     items, total = repository.list_conversations(conn, filters, limit=limit, offset=offset)
     return {"items": items, "total": total, "limit": limit, "offset": offset}
 
@@ -100,11 +108,21 @@ def search(
     conn: Connection,
     q: Annotated[str, Query(min_length=1, max_length=500)],
     provider: str | None = None,
+    workspace: str | None = None,
+    tag: str | None = None,
+    starred: bool | None = None,
+    source_missing: bool | None = None,
+    include_tools: bool = True,
     limit: Limit = 20,
     offset: Offset = 0,
 ) -> dict[str, Any]:
     items, total = repository.search_messages(
-        conn, q, provider=provider, limit=limit, offset=offset
+        conn,
+        q,
+        filters=repository.ConversationFilter(provider, workspace, tag, starred, source_missing),
+        include_tools=include_tools,
+        limit=limit,
+        offset=offset,
     )
     return {"query": q, "items": items, "total": total, "limit": limit, "offset": offset}
 
@@ -137,6 +155,7 @@ def create_context(
         _require_conversation(conn, conversation_id),
         sanitize=options.sanitize,
         include_tools=options.include_tools,
+        last_n=options.last_n,
     )
     return schemas.ContextResponse(
         conversation_id=conversation_id,
@@ -151,14 +170,20 @@ def export_conversation(
     conversation_id: int,
     conn: Connection,
     format: Literal["markdown", "json"] = "markdown",
+    sanitize: bool = False,
 ) -> Response:
     conversation = _require_conversation(conn, conversation_id)
     if format == "json":
         detail = schemas.ConversationDetail.model_validate(conversation).model_dump(mode="json")
-        content = json.dumps(markdown.export_record(detail), ensure_ascii=False, indent=2)
+        record = markdown.export_record(detail)
+        if sanitize:
+            record = markdown.sanitized(record)
+        content = json.dumps(record, ensure_ascii=False, indent=2)
         media_type, extension = "application/json", "json"
     else:
-        content = markdown.export_markdown(conversation)
+        content = markdown.export_markdown(
+            markdown.sanitized(conversation) if sanitize else conversation
+        )
         media_type, extension = "text/markdown", "md"
     filename = f"{conversation['provider']}-{conversation_id}.{extension}"
     return Response(

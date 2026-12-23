@@ -1,71 +1,166 @@
-import { useEffect, useState } from 'react';
-import { getHealth } from './api/client';
-import type { Health } from './api/types';
+import { useCallback, useEffect, useState } from 'react';
+import { getStats, runSync } from './api/client';
+import type { ConversationDetail, ConversationSummary, SyncRun } from './api/types';
+import { ConversationListPane } from './components/ConversationListPane';
+import { LeftSidebar } from './components/LeftSidebar';
+import { ReaderPane } from './components/ReaderPane';
+import { SourcesSettingsModal } from './components/SourcesSettingsModal';
+import { TopGlobalBar } from './components/TopGlobalBar';
+import { INITIAL_FILTERS, type Filters } from './lib/filters';
+import { PROVIDERS } from './lib/format';
+import { errorMessage, useAsync } from './lib/hooks';
 
-type State =
-  | { phase: 'loading' }
-  | { phase: 'ready'; health: Health }
-  | { phase: 'error'; message: string };
+interface Selection {
+  id: number;
+  messageId?: number;
+}
 
-function Status({ state }: { state: State }) {
-  if (state.phase === 'loading') {
-    return <p className="text-slate-500">正在连接后端…</p>;
-  }
-  if (state.phase === 'error') {
-    return (
-      <div className="space-y-1">
-        <p className="font-medium text-red-700">无法连接后端（{state.message}）</p>
-        <p className="text-sm text-slate-600">
-          请先在 backend 目录运行 <code>aicbm serve</code>。
-        </p>
-      </div>
-    );
-  }
+const STATUS_LABELS: Record<SyncRun['status'], string> = {
+  running: '进行中',
+  success: '完成',
+  partial: '部分完成',
+  failed: '失败',
+  skipped: '已跳过',
+};
+
+function selectionFromUrl(): Selection | undefined {
+  const match = /^\/conversations\/(\d+)$/.exec(window.location.pathname);
+  return match ? { id: Number(match[1]) } : undefined;
+}
+
+function SyncReport({
+  runs,
+  error,
+  onClose,
+}: {
+  runs: SyncRun[];
+  error: string | undefined;
+  onClose: () => void;
+}) {
   return (
-    <div className="space-y-1">
-      <p className="font-medium text-emerald-700">后端已连接</p>
-      <p className="text-sm text-slate-600">
-        版本 {state.health.version}，数据库结构 v{state.health.schema_version}
-      </p>
+    <div
+      role="status"
+      className="border-border bg-card flex items-start justify-between gap-3 border-b px-4 py-2.5 text-xs"
+    >
+      <div className="max-h-40 min-w-0 flex-1 space-y-1 overflow-y-auto">
+        {error && <p className="text-error">同步失败：{error}</p>}
+        {runs.map((run) => (
+          <div key={run.id}>
+            <span className="font-medium">{PROVIDERS[run.provider].label}</span>{' '}
+            <span className={run.status === 'success' ? 'text-success' : 'text-warning-text'}>
+              {STATUS_LABELS[run.status]}
+            </span>
+            {`：新增 ${run.created} · 更新 ${run.updated} · 未变 ${run.unchanged}`}
+            {run.marked_missing > 0 && ` · 新发现源端已删 ${run.marked_missing}`}
+            {run.detail && (
+              <p className="text-muted wrap-anywhere whitespace-pre-wrap">{run.detail}</p>
+            )}
+          </div>
+        ))}
+      </div>
+      <button type="button" className="btn" onClick={onClose} aria-label="关闭同步结果">
+        ✕
+      </button>
     </div>
   );
 }
 
 export default function App() {
-  const [state, setState] = useState<State>({ phase: 'loading' });
-  const [attempt, setAttempt] = useState(0);
+  const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
+  const [selection, setSelection] = useState(selectionFromUrl);
+  const [firstId, setFirstId] = useState<number>();
+  const [edited, setEdited] = useState<ReadonlyMap<number, ConversationSummary>>(new Map());
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const [report, setReport] = useState<{ runs: SyncRun[]; error?: string }>();
+  /** Raised after a sync, which can change everything. */
+  const [version, setVersion] = useState(0);
+  /** Raised after an edit, which only changes the counts. */
+  const [edits, setEdits] = useState(0);
+  const { data: stats, error: statsError } = useAsync(getStats, version + edits);
 
   useEffect(() => {
-    const controller = new AbortController();
-    getHealth(controller.signal)
-      .then((health) => setState({ phase: 'ready', health }))
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          setState({ phase: 'error', message: error instanceof Error ? error.message : '未知错误' });
-        }
-      });
-    return () => controller.abort();
-  }, [attempt]);
+    const restore = () => setSelection(selectionFromUrl());
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
 
-  const retry = () => {
-    setState({ phase: 'loading' });
-    setAttempt((value) => value + 1);
+  const select = useCallback((id: number, messageId?: number) => {
+    const path = `/conversations/${id}`;
+    if (window.location.pathname !== path) window.history.pushState(null, '', path);
+    setSelection({ id, messageId });
+  }, []);
+  const showList = () => {
+    window.history.pushState(null, '', '/');
+    setSelection(undefined);
+  };
+  const change = useCallback(
+    (update: Partial<Filters>) => setFilters((current) => ({ ...current, ...update })),
+    [],
+  );
+  const onEdited = useCallback((conversation: ConversationDetail) => {
+    setEdited((current) => new Map(current).set(conversation.id, conversation));
+    setEdits((count) => count + 1);
+  }, []);
+
+  const sync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    setReport(undefined);
+    try {
+      const { runs } = await runSync();
+      setReport({ runs });
+      setEdited(new Map());
+      setVersion((current) => current + 1);
+    } catch (error) {
+      setReport({ runs: [], error: errorMessage(error) });
+    } finally {
+      setSyncing(false);
+    }
   };
 
+  // On wide screens the first conversation is shown until another one is chosen.
+  const shownId = selection?.id ?? firstId;
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-6 p-6">
-      <h1 className="text-2xl font-semibold text-slate-900">AI Chat Backup Manager</h1>
-      <section aria-live="polite" className="rounded-lg border border-slate-200 bg-white p-5">
-        <Status state={state} />
-      </section>
-      <button
-        type="button"
-        onClick={retry}
-        disabled={state.phase === 'loading'}
-        className="self-start rounded-md border border-slate-300 bg-white px-4 py-2 text-sm text-slate-800 hover:bg-slate-100 disabled:opacity-50"
-      >
-        重新检查
-      </button>
-    </main>
+    <div className="border-border mx-auto flex h-dvh max-w-[1480px] flex-col min-[1480px]:border-x">
+      <TopGlobalBar
+        stats={stats}
+        syncing={syncing}
+        onSync={() => void sync()}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onShowWarnings={() => setReport({ runs: stats?.last_runs ?? [] })}
+      />
+      {statsError && (
+        <p role="alert" className="border-border bg-card text-error border-b px-4 py-2 text-xs">
+          {statsError}
+        </p>
+      )}
+      {report && <SyncReport {...report} error={report.error} onClose={() => setReport(undefined)} />}
+      <div className="flex min-h-0 flex-1">
+        <LeftSidebar stats={stats} filters={filters} onChange={change} />
+        <ConversationListPane
+          filters={filters}
+          onChange={change}
+          version={version}
+          edited={edited}
+          selectedId={shownId}
+          selectedMessageId={selection?.messageId}
+          onSelect={select}
+          onFirstLoad={setFirstId}
+          onSync={() => void sync()}
+          hasData={(stats?.total_conversations ?? 1) > 0}
+          className={selection ? 'hidden sm:flex' : 'flex'}
+        />
+        <ReaderPane
+          id={shownId}
+          messageId={selection?.messageId}
+          version={version}
+          onEdited={onEdited}
+          onBack={showList}
+          className={selection ? 'flex' : 'hidden sm:flex'}
+        />
+      </div>
+      {settingsOpen && <SourcesSettingsModal onClose={() => setSettingsOpen(false)} />}
+    </div>
   );
 }

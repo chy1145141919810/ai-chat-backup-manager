@@ -18,6 +18,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from app.adapters.base import CanonicalAttachment, CanonicalConversation, CanonicalMessage
+from app.db.cjk import is_cjk_pair
 
 UpsertOutcome = Literal["created", "updated", "unchanged"]
 
@@ -304,6 +305,9 @@ _SUMMARY_COLUMNS = """
 """
 
 
+_NOT_EMPTY = "EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)"
+
+
 @dataclass(frozen=True)
 class ConversationFilter:
     provider: str | None = None
@@ -311,6 +315,7 @@ class ConversationFilter:
     tag: str | None = None
     starred: bool | None = None
     source_missing: bool | None = None
+    hide_empty: bool = False
 
     def where(self) -> tuple[str, list[Any]]:
         clauses, params = ["1 = 1"], []
@@ -325,6 +330,8 @@ class ConversationFilter:
                 "WHERE ct.conversation_id = c.id AND t.name = ?)"
             )
             params.append(self.tag)
+        if self.hide_empty:
+            clauses.append(_NOT_EMPTY)
         return " AND ".join(clauses), params
 
 
@@ -454,51 +461,66 @@ def search_messages(
     conn: sqlite3.Connection,
     query: str,
     *,
-    provider: str | None = None,
+    filters: ConversationFilter | None = None,
+    include_tools: bool = True,
     limit: int,
     offset: int,
 ) -> tuple[list[dict[str, Any]], int]:
     """Find messages that contain every term of ``query``.
 
-    Terms of three or more characters use the FTS5 index. The trigram tokenizer cannot
-    match anything shorter, and two-character words are common in Chinese, so those fall
-    back to a substring scan.
+    Terms of three or more characters use the trigram index and are ranked by relevance.
+    Two-character CJK words use an index of their own. Anything shorter falls back to a
+    substring scan. Without a trigram term, the newest messages come first.
     """
     terms = parse_query(query)
     if not terms:
         return [], 0
     indexed = [term for term in terms if len(term) >= _TRIGRAM_LENGTH]
-    short = [term for term in terms if len(term) < _TRIGRAM_LENGTH]
+    pairs = [term for term in terms if is_cjk_pair(term)]
+    scanned = [term for term in terms if len(term) < _TRIGRAM_LENGTH and not is_cjk_pair(term)]
 
-    clauses: list[str] = []
-    params: list[Any] = []
+    where, conditions = (filters or ConversationFilter()).where()
+    clauses, params = [where], conditions
     if indexed:
         clauses.append("messages_fts MATCH ?")
         params.append(" AND ".join('"' + term.replace('"', '""') + '"' for term in indexed))
-    for term in short:
+    if pairs:
+        clauses.append(
+            "m.id IN (SELECT rowid FROM messages_cjk_fts WHERE messages_cjk_fts MATCH ?)"
+        )
+        params.append(" AND ".join(f'"{term}"' for term in pairs))
+    for term in scanned:
         clauses.append("m.content LIKE ? ESCAPE '\\'")
         params.append("%" + re.sub(r"([\\%_])", r"\\\1", term) + "%")
-    if provider is not None:
-        clauses.append("c.provider = ?")
-        params.append(provider)
+    if not include_tools:
+        clauses.append("m.role != 'tool' AND m.kind NOT IN ('tool_call', 'tool_result')")
 
-    source = "messages m JOIN conversations c ON c.id = m.conversation_id"
-    snippet, order = "m.content", "m.created_at DESC, m.id DESC"
     if indexed:
-        source = f"messages_fts JOIN {source} AND m.id = messages_fts.rowid"
+        source = (
+            "messages_fts JOIN messages m ON m.id = messages_fts.rowid "
+            "JOIN conversations c ON c.id = m.conversation_id"
+        )
         snippet = f"snippet(messages_fts, 0, char(2), char(3), '…', {_SNIPPET_TOKENS})"
         order = "messages_fts.rank, m.id DESC"
-    where = " AND ".join(clauses)
+    else:
+        # Walking this index in order touches the text of the returned messages only. The
+        # planner cannot know how large message texts are, so the plan is spelled out.
+        source = (
+            "messages m INDEXED BY idx_messages_recent "
+            "CROSS JOIN conversations c ON c.id = m.conversation_id"
+        )
+        snippet, order = "m.content", "m.created_at DESC, m.id DESC"
+    condition = " AND ".join(clauses)
 
     # Only fixed fragments are interpolated; every value is a bound parameter.
     total = conn.execute(
-        f"SELECT COUNT(*) FROM {source} WHERE {where}",  # noqa: S608
+        f"SELECT COUNT(*) FROM {source} WHERE {condition}",  # noqa: S608
         params,
     ).fetchone()[0]
     rows = conn.execute(
         "SELECT m.id AS message_id, m.conversation_id, c.provider, c.title, c.workspace, "  # noqa: S608
         f"m.role, m.kind, m.created_at, {snippet} AS snippet "
-        f"FROM {source} WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+        f"FROM {source} WHERE {condition} ORDER BY {order} LIMIT ? OFFSET ?",
         [*params, limit, offset],
     ).fetchall()
     return [
@@ -506,10 +528,56 @@ def search_messages(
             **dict(row),
             "snippet": _highlight(row["snippet"])
             if indexed
-            else _plain_snippet(row["snippet"], short[0]),
+            else _plain_snippet(row["snippet"], (pairs or scanned)[0]),
         }
         for row in rows
     ], total
+
+
+# --- Statistics -----------------------------------------------------------------------
+
+
+def vault_stats(conn: sqlite3.Connection, *, workspaces: int = 20) -> dict[str, Any]:
+    """Counts for the overview. Conversations without messages are counted separately."""
+    grouped = (
+        "SELECT c.{0}, COUNT(*) AS total, COALESCE(SUM(" + _NOT_EMPTY + "), 0) AS non_empty "
+        "FROM conversations c WHERE c.{0} IS NOT NULL GROUP BY c.{0} ORDER BY total DESC, c.{0}"
+    )
+    providers = [dict(row) for row in conn.execute(grouped.format("provider"))]
+    flags = conn.execute(
+        "SELECT COALESCE(SUM(starred), 0) AS starred, "
+        "COALESCE(SUM(source_missing), 0) AS missing FROM conversations"
+    ).fetchone()
+    return {
+        "total_conversations": sum(row["total"] for row in providers),
+        "non_empty_conversations": sum(row["non_empty"] for row in providers),
+        "total_messages": conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0],
+        "starred_count": flags["starred"],
+        "tombstone_count": flags["missing"],
+        "provider_counts": providers,
+        "top_workspaces": [
+            dict(row)
+            for row in conn.execute(grouped.format("workspace") + " LIMIT ?", (workspaces,))
+        ],
+        "tags": [
+            dict(row)
+            for row in conn.execute(
+                "SELECT t.name, COUNT(*) AS count FROM tags t "
+                "JOIN conversation_tags ct ON ct.tag_id = t.id "
+                "GROUP BY t.id ORDER BY count DESC, t.name"
+            )
+        ],
+        "last_sync_at": conn.execute(
+            "SELECT MAX(finished_at) FROM sync_runs WHERE status IN ('success', 'partial')"
+        ).fetchone()[0],
+        "last_runs": [
+            dict(row)
+            for row in conn.execute(
+                "SELECT * FROM sync_runs WHERE id IN (SELECT MAX(id) FROM sync_runs "
+                "WHERE status NOT IN ('running', 'skipped') GROUP BY provider) ORDER BY provider"
+            )
+        ],
+    }
 
 
 # --- Sync runs ------------------------------------------------------------------------

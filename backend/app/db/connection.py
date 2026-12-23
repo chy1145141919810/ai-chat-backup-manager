@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
 from importlib import resources
 from pathlib import Path
+
+from app.db.cjk import cjk_bigrams
+
+logger = logging.getLogger(__name__)
 
 _MIGRATION_NAME = re.compile(r"^(\d{4})_\w+\.sql$")
 
@@ -22,6 +27,7 @@ def connect(path: Path) -> sqlite3.Connection:
     # at the same time, so the same-thread check is switched off.
     conn = sqlite3.connect(path, isolation_level=None, check_same_thread=False, timeout=10)
     conn.row_factory = sqlite3.Row
+    conn.create_function("cjk_bigrams", 1, cjk_bigrams, deterministic=True)  # used by triggers
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")  # safe against corruption in WAL mode
@@ -72,6 +78,7 @@ def migrate(conn: sqlite3.Connection) -> int:
             f"The vault uses schema {schema_version(conn)}, but this version only knows "
             f"{latest}. Please upgrade the application."
         )
+    is_upgrade = schema_version(conn) > 0
     for version, script in migrations:
         if schema_version(conn) >= version:
             continue
@@ -79,6 +86,8 @@ def migrate(conn: sqlite3.Connection) -> int:
             # Another process may have migrated while we waited for the lock.
             if schema_version(conn) >= version:
                 continue
+            if is_upgrade:
+                logger.warning("Upgrading the vault to schema %d, please wait", version)
             for statement in _statements(script):
                 conn.execute(statement)
             conn.execute(f"PRAGMA user_version = {version:d}")

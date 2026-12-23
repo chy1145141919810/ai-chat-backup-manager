@@ -13,6 +13,10 @@ export interface Filters {
 
 export const INITIAL_FILTERS: Filters = { view: 'all', onlyMissing: false, showEmpty: false };
 
+/** How many filters are narrowing the list, not counting the checkboxes above it. */
+export const activeFilters = (filters: Filters) =>
+  [filters.view !== 'all', filters.provider, filters.workspace, filters.tag].filter(Boolean).length;
+
 export const toQuery = (filters: Filters): ConversationFilters => ({
   provider: filters.provider,
   workspace: filters.workspace,

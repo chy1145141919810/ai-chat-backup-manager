@@ -1,4 +1,4 @@
-"""Antigravity conversations (`brain/<id>/`). Google Takeout exports arrive in M3."""
+"""Antigravity conversations (`brain/<id>/`). See `gemini_export` for the web app."""
 
 from __future__ import annotations
 
@@ -10,14 +10,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
+from app.adapters import gemini_export
 from app.adapters.base import (
-    AdapterNotReadyError,
     BaseProviderAdapter,
     CanonicalAttachment,
     CanonicalConversation,
     ScanEvent,
     ScanWarning,
 )
+from app.adapters.exports import ExportFile
 from app.adapters.local_files import (
     MessageLog,
     ReadStats,
@@ -97,8 +98,9 @@ class GeminiAdapter(BaseProviderAdapter):
                     lambda i=folder.name, t=transcript, a=artifacts, s=summary: _parse(i, t, a, s),
                 )
 
-    def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation]:
-        raise AdapterNotReadyError("Importing Gemini exports is not implemented yet")
+    def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation | ScanWarning]:
+        with ExportFile(export) as opened:
+            yield from gemini_export.parse_activity(opened)
 
 
 def _transcript(folder: Path) -> Path | None:

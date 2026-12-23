@@ -6,6 +6,8 @@ import type {
   ConversationQuery,
   ConversationUpdate,
   ExportFormat,
+  ImportProvider,
+  ImportResponse,
   SearchPage,
   SearchQuery,
   SourcesResponse,
@@ -76,6 +78,13 @@ export const createContext = (id: number, options: ContextRequest, signal?: Abor
   send<ContextResponse>('POST', `/conversations/${id}/context`, options, signal);
 
 export const runSync = () => send<SyncResponse>('POST', '/sync', {});
+
+export function importWebExport(file: File, provider: ImportProvider) {
+  const body = new FormData();
+  body.set('provider', provider);
+  body.set('file', file);
+  return request<ImportResponse>('/import/web', { method: 'POST', body });
+}
 
 export const getSources = (signal?: AbortSignal) =>
   request<SourcesResponse>('/settings/sources', { signal });

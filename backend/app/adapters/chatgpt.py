@@ -1,4 +1,7 @@
-"""Codex sessions (`rollout-*.jsonl`, optionally zstd-compressed). Exports arrive in M3."""
+"""Codex sessions (`rollout-*.jsonl`, optionally zstd-compressed).
+
+See `chatgpt_export` for the web app.
+"""
 
 from __future__ import annotations
 
@@ -8,14 +11,15 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from app.adapters import chatgpt_export
 from app.adapters.base import (
-    AdapterNotReadyError,
     BaseProviderAdapter,
     CanonicalConversation,
     Role,
     ScanEvent,
     ScanWarning,
 )
+from app.adapters.conversations_json import parse_conversations
 from app.adapters.local_files import (
     MessageLog,
     ReadStats,
@@ -122,8 +126,8 @@ class ChatGPTAdapter(BaseProviderAdapter):
                 lambda i=thread_id, m=members: _parse(i, m, threads.get(i, {})),
             )
 
-    def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation]:
-        raise AdapterNotReadyError("Importing ChatGPT exports is not implemented yet")
+    def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation | ScanWarning]:
+        yield from parse_conversations(export, chatgpt_export.parse_conversation)
 
 
 def _preference(file: Path) -> tuple[float, bool]:

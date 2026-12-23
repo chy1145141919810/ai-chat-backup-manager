@@ -7,12 +7,18 @@ export function TopGlobalBar({
   syncing,
   onSync,
   onOpenSettings,
+  onOpenImport,
+  onOpenFilters,
+  filterCount,
   onShowWarnings,
 }: {
   stats: Stats | undefined;
   syncing: boolean;
   onSync: () => void;
   onOpenSettings: () => void;
+  onOpenImport: () => void;
+  onOpenFilters: () => void;
+  filterCount: number;
   onShowWarnings: () => void;
 }) {
   const theme = useTheme();
@@ -65,6 +71,12 @@ export function TopGlobalBar({
           aria-label={theme === 'dark' ? '切换到浅色主题' : '切换到深色主题'}
         >
           {theme === 'dark' ? '☀ 浅色' : '☾ 深色'}
+        </button>
+        <button type="button" className="btn md:hidden" onClick={onOpenFilters}>
+          筛选{filterCount > 0 && ` (${filterCount})`}
+        </button>
+        <button type="button" className="btn" onClick={onOpenImport}>
+          导入网页导出
         </button>
         <button type="button" className="btn" onClick={onOpenSettings}>
           源目录设置

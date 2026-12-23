@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 from app.adapters import AdapterRegistry, default_registry
-from app.adapters.base import AdapterNotReadyError
 from app.config import ConfigStore, SourceConfig
 from app.db import repository
 from app.services.sync import effective_paths, sync_providers
@@ -133,12 +132,6 @@ def test_the_same_directory_is_read_only_once(tmp_path: Path, registry: AdapterR
     source = SourceConfig(paths=[folder, link])
     assert len(source.paths) == 2
     assert effective_paths(registry.get("claude"), source) == [folder]
-
-
-def test_exports_are_not_supported_yet(registry: AdapterRegistry, tmp_path: Path) -> None:
-    for provider in ("claude", "chatgpt", "gemini"):
-        with pytest.raises(AdapterNotReadyError):
-            registry.get(provider).parse_web_export(tmp_path)
 
 
 def test_mock_adapter_is_opt_in(monkeypatch: pytest.MonkeyPatch) -> None:

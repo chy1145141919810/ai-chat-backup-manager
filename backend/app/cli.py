@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Annotated
 
 import typer
 import uvicorn
 
 from app.adapters import default_registry
+from app.adapters.exports import ExportError
 from app.config import ConfigError, ConfigStore
 from app.db import open_database, schema_version
+from app.services.importer import AUTO, WEB_PROVIDERS, import_web_export
 from app.services.sync import effective_paths, sync_providers
 
 _COUNTS = ("seen", "created", "updated", "unchanged", "marked_missing", "warnings")
@@ -74,6 +77,32 @@ def sync(
             typer.echo(f"  - {line}")
     if any(run["status"] == "failed" for run in runs):
         raise typer.Exit(1)
+
+
+@cli.command("import")
+def import_web(
+    file: Annotated[Path, typer.Argument(help="A .zip, or the .json or .html file inside it")],
+    provider: Annotated[
+        str, typer.Option(help=f"One of: {', '.join((AUTO, *WEB_PROVIDERS))}")
+    ] = AUTO,
+) -> None:
+    """Import a data export downloaded from ChatGPT, Claude or Google Takeout."""
+    if provider not in (AUTO, *WEB_PROVIDERS):
+        raise typer.BadParameter(f"unknown provider: {provider}")
+    if not file.is_file():
+        raise typer.BadParameter(f"file not found: {file}")
+    conn = open_database(ConfigStore().database_path())
+    try:
+        result = import_web_export(conn, default_registry(), file, provider)
+    except ExportError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
+    finally:
+        conn.close()
+    keys = ("seen", "created", "updated", "unchanged", "warnings")
+    typer.echo(f"{result['provider']:<8} " + "  ".join(f"{key}={result[key]}" for key in keys))
+    for line in (result["detail"] or "").splitlines():
+        typer.echo(f"  - {line}")
 
 
 def main() -> None:

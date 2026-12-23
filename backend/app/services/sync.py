@@ -13,7 +13,6 @@ from typing import Any
 
 from app.adapters import AdapterRegistry
 from app.adapters.base import (
-    AdapterNotReadyError,
     BaseProviderAdapter,
     CanonicalConversation,
     ScanWarning,
@@ -79,9 +78,6 @@ def _sync_one(
     status = "failed"
     try:
         status = _scan(conn, adapter, source, since, counts)
-    except AdapterNotReadyError as exc:
-        status = "skipped"
-        counts.notes.append(str(exc))
     except Exception as exc:
         # Conversations stored before the failure stay; nothing gets flagged as missing.
         logger.exception("Sync of %s failed", provider)

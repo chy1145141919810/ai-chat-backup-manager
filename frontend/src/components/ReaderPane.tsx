@@ -1,11 +1,11 @@
 import { useCallback, useState, type FormEvent } from 'react';
 import { exportUrl, getConversation, updateConversation } from '../api/client';
 import type { ConversationDetail, ConversationUpdate } from '../api/types';
-import { formatCount, formatFullTime, PROVIDERS, UNTITLED, workspaceName } from '../lib/format';
+import { formatCount, formatFullTime, providerName, UNTITLED, workspaceName } from '../lib/format';
 import { errorMessage, useAsync } from '../lib/hooks';
 import { ContinueContextModal } from './ContinueContextModal';
 import { MessageItem } from './MessageItem';
-import { Notice, ProviderDot, Skeleton } from './common';
+import { Notice, ProviderDot, Skeleton, WebBadge } from './common';
 
 /** Long sessions hold thousands of messages, so only a part is rendered at a time. */
 const WINDOW = 60;
@@ -87,7 +87,7 @@ function MessageStream({
   conversation: ConversationDetail;
   messageId: number | undefined;
 }) {
-  const { messages, provider } = conversation;
+  const { messages, provider, origin } = conversation;
   const target = messages.findIndex((message) => message.id === messageId);
   const [start, setStart] = useState(Math.max(0, target - 10));
   const [end, setEnd] = useState(Math.max(0, target - 10) + WINDOW);
@@ -113,7 +113,7 @@ function MessageStream({
           <MessageItem
             key={message.id}
             message={message}
-            provider={provider}
+            assistant={providerName(provider, origin)}
             highlighted={message.id === messageId}
           />
         ))}
@@ -197,8 +197,9 @@ function Reader({
           <div className="text-muted flex flex-wrap items-center gap-2 text-xs">
             <span className="border-border text-foreground inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5">
               <ProviderDot provider={conversation.provider} />
-              {PROVIDERS[conversation.provider].label}
+              {providerName(conversation.provider, conversation.origin)}
             </span>
+            {conversation.origin === 'web_export' && <WebBadge />}
             {conversation.model && <span className="font-mono">{conversation.model}</span>}
             {conversation.workspace && (
               <span title={conversation.workspace}>

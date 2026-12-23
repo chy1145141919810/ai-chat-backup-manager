@@ -1,11 +1,15 @@
-import type { ProviderId, Timestamp } from '../api/types';
+import type { Origin, ProviderId, Timestamp } from '../api/types';
 
-export const PROVIDERS: Record<ProviderId, { short: string; label: string; dot: string }> = {
-  claude: { short: 'Claude', label: 'Claude Code', dot: 'bg-claude' },
-  chatgpt: { short: 'ChatGPT / Codex', label: 'Codex / ChatGPT', dot: 'bg-chatgpt' },
-  gemini: { short: 'Gemini / Antigravity', label: 'Antigravity / Gemini', dot: 'bg-gemini' },
-  mock: { short: 'Mock', label: 'Mock', dot: 'bg-muted' },
+export const PROVIDERS: Record<ProviderId, { short: string; label: string; webLabel: string; dot: string }> = {
+  claude: { short: 'Claude', label: 'Claude Code', webLabel: 'Claude', dot: 'bg-claude' },
+  chatgpt: { short: 'ChatGPT / Codex', label: 'Codex / ChatGPT', webLabel: 'ChatGPT', dot: 'bg-chatgpt' },
+  gemini: { short: 'Gemini / Antigravity', label: 'Antigravity / Gemini', webLabel: 'Gemini', dot: 'bg-gemini' },
+  mock: { short: 'Mock', label: 'Mock', webLabel: 'Mock', dot: 'bg-muted' },
 };
+
+/** A web export comes from the chat itself, not from the coding tool of the same company. */
+export const providerName = (provider: ProviderId, origin: Origin) =>
+  origin === 'web_export' ? PROVIDERS[provider].webLabel : PROVIDERS[provider].label;
 
 export const UNTITLED = '未命名对话';
 

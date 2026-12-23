@@ -1,0 +1,67 @@
+[
+ {
+  "header": "Gemini Apps",
+  "title": "Prompted 怎么做全文检索？",
+  "time": "2026-01-03T10:00:05.123Z",
+  "products": [
+   "Gemini Apps"
+  ],
+  "safeHtmlItem": [
+   {
+    "html": "<p>可以用 <strong>FTS5</strong>：</p><ul><li>建索引</li><li>查 <code>MATCH</code></li></ul><pre><code>SELECT 1\n  FROM t;</code></pre>"
+   }
+  ],
+  "subtitles": [
+   {
+    "name": "Attached 1 file."
+   }
+  ],
+  "attachedFiles": [
+   "schema.sql"
+  ]
+ },
+ {
+  "header": "Gemini Apps",
+  "title": "Prompted 同一对话的追问",
+  "titleUrl": "https://gemini.google.com/app/0123456789abcdef",
+  "time": "2026-01-02T10:05:00.000Z",
+  "products": [
+   "Gemini Apps"
+  ],
+  "safeHtmlItem": [
+   {
+    "html": "<p>追问的回答</p>"
+   }
+  ]
+ },
+ {
+  "header": "Gemini Apps",
+  "title": "Prompted 同一对话的开头",
+  "titleUrl": "https://gemini.google.com/app/0123456789abcdef",
+  "time": "2026-01-02T10:00:00.000Z",
+  "products": [
+   "Gemini Apps"
+  ],
+  "safeHtmlItem": [
+   {
+    "html": "<p>开头的回答</p>"
+   }
+  ]
+ },
+ {
+  "header": "Gemini Apps",
+  "title": "Used Gemini Apps",
+  "time": "2026-01-02T09:00:00.000Z",
+  "products": [
+   "Gemini Apps"
+  ]
+ },
+ {
+  "header": "YouTube",
+  "title": "Watched 与 Gemini 无关的视频",
+  "time": "2026-01-02T08:00:00.000Z",
+  "products": [
+   "YouTube"
+  ]
+ }
+]

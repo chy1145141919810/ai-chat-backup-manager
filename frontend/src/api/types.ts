@@ -181,6 +181,19 @@ export interface SyncResponse {
   runs: SyncRun[];
 }
 
+/** Form field `provider` of POST /import/web. */
+export type ImportProvider = 'auto' | 'chatgpt' | 'claude' | 'gemini';
+
+export interface ImportResponse {
+  provider: ProviderId;
+  seen: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  warnings: number;
+  detail: string | null;
+}
+
 export interface ContextRequest {
   /** Defaults to true. */
   sanitize?: boolean;

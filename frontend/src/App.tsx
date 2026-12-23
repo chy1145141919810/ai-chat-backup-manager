@@ -2,11 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { getStats, runSync } from './api/client';
 import type { ConversationDetail, ConversationSummary, SyncRun } from './api/types';
 import { ConversationListPane } from './components/ConversationListPane';
-import { LeftSidebar } from './components/LeftSidebar';
+import { FilterDrawer, LeftSidebar } from './components/LeftSidebar';
 import { ReaderPane } from './components/ReaderPane';
 import { SourcesSettingsModal } from './components/SourcesSettingsModal';
 import { TopGlobalBar } from './components/TopGlobalBar';
-import { INITIAL_FILTERS, type Filters } from './lib/filters';
+import { WebImportModal } from './components/WebImportModal';
+import { activeFilters, INITIAL_FILTERS, type Filters } from './lib/filters';
 import { PROVIDERS } from './lib/format';
 import { errorMessage, useAsync } from './lib/hooks';
 
@@ -70,7 +71,7 @@ export default function App() {
   const [selection, setSelection] = useState(selectionFromUrl);
   const [firstId, setFirstId] = useState<number>();
   const [edited, setEdited] = useState<ReadonlyMap<number, ConversationSummary>>(new Map());
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [dialog, setDialog] = useState<'settings' | 'import' | 'filters'>();
   const [syncing, setSyncing] = useState(false);
   const [report, setReport] = useState<{ runs: SyncRun[]; error?: string }>();
   /** Raised after a sync, which can change everything. */
@@ -103,6 +104,12 @@ export default function App() {
     setEdits((count) => count + 1);
   }, []);
 
+  const reload = useCallback(() => {
+    setEdited(new Map());
+    setVersion((current) => current + 1);
+  }, []);
+  const closeDialog = useCallback(() => setDialog(undefined), []);
+
   const sync = async () => {
     if (syncing) return;
     setSyncing(true);
@@ -110,8 +117,7 @@ export default function App() {
     try {
       const { runs } = await runSync();
       setReport({ runs });
-      setEdited(new Map());
-      setVersion((current) => current + 1);
+      reload();
     } catch (error) {
       setReport({ runs: [], error: errorMessage(error) });
     } finally {
@@ -127,7 +133,10 @@ export default function App() {
         stats={stats}
         syncing={syncing}
         onSync={() => void sync()}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => setDialog('settings')}
+        onOpenImport={() => setDialog('import')}
+        onOpenFilters={() => setDialog('filters')}
+        filterCount={activeFilters(filters)}
         onShowWarnings={() => setReport({ runs: stats?.last_runs ?? [] })}
       />
       {statsError && (
@@ -160,7 +169,11 @@ export default function App() {
           className={selection ? 'flex' : 'hidden sm:flex'}
         />
       </div>
-      {settingsOpen && <SourcesSettingsModal onClose={() => setSettingsOpen(false)} />}
+      {dialog === 'settings' && <SourcesSettingsModal onClose={closeDialog} />}
+      {dialog === 'import' && <WebImportModal onClose={closeDialog} onImported={reload} />}
+      {dialog === 'filters' && (
+        <FilterDrawer stats={stats} filters={filters} onChange={change} onClose={closeDialog} />
+      )}
     </div>
   );
 }

@@ -19,6 +19,7 @@ from typing import Any
 import zstandard
 
 from app.adapters.base import (
+    CanonicalAttachment,
     CanonicalConversation,
     CanonicalMessage,
     MessageKind,
@@ -240,14 +241,17 @@ class MessageLog:
         model: Any = None,
         created_at: datetime | None = None,
         metadata: dict[str, Any] | None = None,
+        attachments: list[CanonicalAttachment] | None = None,
     ) -> None:
-        """Add a message, unless it has no content.
+        """Add a message, unless it has neither content nor attachments.
 
         Applications repeat entries while streaming. For an id that is already present the
         longer version wins if one continues the other; different content gets a suffix.
         """
         if not content.strip():
-            return
+            if not attachments:
+                return
+            content = "[file]"
         external_id = clean_text(external_id)
         base, number = external_id, 1
         while (known := self.messages.get(external_id)) is not None:
@@ -268,6 +272,7 @@ class MessageLog:
             model=optional_text(model),
             created_at=created_at,
             metadata=metadata or {},
+            attachments=attachments or [],
         )
 
     def values(self) -> list[CanonicalMessage]:

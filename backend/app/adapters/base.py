@@ -108,10 +108,6 @@ class ScanWarning(_Canonical):
 ScanEvent = CanonicalConversation | UnchangedConversation | ScanWarning
 
 
-class AdapterNotReadyError(NotImplementedError):
-    """The adapter exists, but this capability has not been built yet."""
-
-
 class BaseProviderAdapter(ABC):
     provider_id: ClassVar[str]
 
@@ -134,5 +130,10 @@ class BaseProviderAdapter(ABC):
         """
 
     @abstractmethod
-    def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation]:
-        """Read an official data export and yield conversations with origin `web_export`."""
+    def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation | ScanWarning]:
+        """Read an official data export and yield conversations with origin `web_export`.
+
+        Open it with `app.adapters.exports.ExportFile`, never by unpacking it. Raise
+        `ExportError` when the file is unusable, and yield a ``ScanWarning`` when only a
+        part of it is. ``source_path`` stays empty, because uploads have no lasting path.
+        """

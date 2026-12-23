@@ -4,8 +4,8 @@
 
 *A local-first, append-only vault for your Claude, ChatGPT and Gemini chat history.*
 
-> **当前状态：M2（开发中）。** 已支持增量备份 Codex、Claude Code 和 Antigravity 的本地会话，
-> 并提供检索、阅读、标注和导出界面。网页版导出文件的导入还没有实现。
+> **当前状态：M3（开发中）。** 已支持增量备份 Codex、Claude Code 和 Antigravity 的本地会话，
+> 并提供检索、阅读、标注和导出界面。也可以导入 ChatGPT、Claude 和 Gemini 网页端的官方导出包。
 
 ## 设计原则
 
@@ -63,6 +63,28 @@ ai-chat-backup serve
 | `claude` | Claude Code 的 `projects/**/*.jsonl`，子代理会话单独成为一段对话 |
 | `gemini` | Antigravity 的 `brain/<对话 ID>/`，包括产物文件的元数据 |
 
+### 网页端导出包
+
+在界面点击“导入网页导出”，或运行 `ai-chat-backup import <文件>`。平台默认自动识别。
+
+| 平台 | 获取方式 | 可导入的文件 |
+| --- | --- | --- |
+| ChatGPT | 设置 → 数据管理 → 导出数据 | `.zip`、`conversations.json`（含拆分的 `conversations-000.json`） |
+| Claude | 设置 → 隐私 → 导出数据 | `.zip`、`conversations.json` |
+| Gemini | [Google Takeout](https://takeout.google.com) → 我的活动 → Gemini 应用 | `.zip`、`MyActivity.json`、`MyActivity.html` |
+
+- 重复导入不会产生重复对话，也不会改动星标和标签。旧导出包不会覆盖新内容，只补充缺少的消息。
+- 压缩包不会解压到磁盘。界面上传上限为 512 MB，更大的包请用命令行；包内单个文件解压后同样不能超过
+  512 MB。
+- ChatGPT 只导入当前显示的分支，编辑前的旧版本不导入。
+- Claude 可能先提供 `manifest-*.json` 清单。请打开其中 `category` 为 `conversations` 的链接，再导入下载到的
+  `conversations-*.zip`。
+- Claude 的附件只记录文件名等信息，不导入附件文字。
+- Google Takeout 记录的是一问一答，不是完整对话。只有记录里带有对话链接时才会合并，否则每次问答单独成为
+  一段对话。
+
+### 备份范围
+
 目前只备份文字内容。图片只留下 `[image]` 占位，附件只记录文件名、大小等元数据，不复制文件本身。
 
 首次同步需要解析全部历史，数据多时可能要几分钟。之后只读取有变化的会话。
@@ -75,6 +97,7 @@ ai-chat-backup serve
 | `ai-chat-backup serve` | 启动 API，并托管已构建的界面 |
 | `ai-chat-backup sources` | 查看同步时会读取哪些目录 |
 | `ai-chat-backup sync` | 执行增量同步，可用 `--provider` 指定来源 |
+| `ai-chat-backup import <文件>` | 导入网页端导出包，可用 `--provider` 指定平台 |
 
 `aicbm` 是同一命令的简写。
 
@@ -124,6 +147,7 @@ paths = ["~/some-other-folder"]  # 填写后会替代自动探测
 | `PATCH /conversations/{id}` | 更新星标和标签 |
 | `GET /search?q=` | 全文检索，筛选参数与列表相同，`include_tools=false` 排除工具输出 |
 | `POST /sync` | 增量同步 |
+| `POST /import/web` | 上传网页端导出包（表单字段 `file`，可选 `provider`） |
 | `POST /conversations/{id}/context` | 生成跨平台续聊 Markdown，`last_n` 只取最近几条 |
 | `GET /conversations/{id}/export?format=` | 导出 `markdown` 或 `json`，`sanitize=true` 时脱敏 |
 | `GET`、`PUT /settings/sources` | 查看和修改来源设置 |

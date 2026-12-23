@@ -10,3 +10,5 @@ made up for the tests. Never add real chat history here, not even in edited form
   built from them while the tests run.
 - `secrets.json`: strings for the redaction tests. Fake keys are split into parts so that
   secret scanners do not mistake them for real ones.
+- `web_exports/`: invented conversations in the layout of the ChatGPT, Claude and Google
+  Takeout exports. Archives, including damaged and malicious ones, are built by the tests.

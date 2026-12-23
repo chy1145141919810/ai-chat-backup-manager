@@ -8,6 +8,15 @@ export function ProviderDot({ provider }: { provider: ProviderId }) {
   );
 }
 
+/** Marks conversations from a web export, as opposed to those of a local application. */
+export function WebBadge() {
+  return (
+    <span className="badge" title="从网页端导出包导入">
+      Web
+    </span>
+  );
+}
+
 export function Skeleton({ rows }: { rows: number }) {
   return (
     <div role="status" aria-label="正在加载" className="animate-pulse">
@@ -36,11 +45,14 @@ export function Modal({
   title,
   subtitle,
   onClose,
+  drawer = false,
   children,
 }: {
   title: string;
-  subtitle: string;
+  subtitle?: string;
   onClose: () => void;
+  /** Attach it to the left edge, over the full height. */
+  drawer?: boolean;
   children: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -60,12 +72,16 @@ export function Modal({
       onMouseDown={(event) => {
         if (event.target === dialog.current) onClose();
       }}
-      className="border-border bg-card text-foreground m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl rounded-xl border p-0 backdrop:bg-black/50"
+      className={`border-border bg-card text-foreground p-0 backdrop:bg-black/50 ${
+        drawer
+          ? 'm-0 h-dvh max-h-none w-72 max-w-[85vw] border-r'
+          : 'm-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl rounded-xl border'
+      }`}
     >
       <div className="border-border flex items-start justify-between gap-3 border-b px-4 py-3">
         <div>
           <h2 className="font-semibold">{title}</h2>
-          <p className="text-muted text-xs">{subtitle}</p>
+          {subtitle && <p className="text-muted text-xs">{subtitle}</p>}
         </div>
         <button type="button" className="btn" onClick={onClose} aria-label="关闭">
           ✕

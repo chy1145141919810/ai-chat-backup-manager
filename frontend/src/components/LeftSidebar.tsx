@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { ProviderId, Stats } from '../api/types';
 import type { Filters, View } from '../lib/filters';
 import { formatCount, PROVIDERS, workspaceName } from '../lib/format';
-import { ProviderDot } from './common';
+import { Modal, ProviderDot } from './common';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -46,15 +46,38 @@ function Item({
 
 const PLATFORMS: ProviderId[] = ['claude', 'chatgpt', 'gemini'];
 
-export function LeftSidebar({
-  stats,
-  filters,
-  onChange,
-}: {
+interface Props {
   stats: Stats | undefined;
   filters: Filters;
   onChange: (change: Partial<Filters>) => void;
-}) {
+}
+
+export function LeftSidebar(props: Props) {
+  return (
+    <aside
+      aria-label="筛选"
+      className="border-border bg-sidebar hidden w-57 shrink-0 flex-col justify-between gap-4 overflow-y-auto border-r p-3 md:flex"
+    >
+      <SidebarContent {...props} />
+    </aside>
+  );
+}
+
+/** The same filters for screens that are too narrow for the sidebar. */
+export function FilterDrawer({ onClose, ...props }: Props & { onClose: () => void }) {
+  return (
+    <Modal title="筛选" drawer onClose={onClose}>
+      <div className="space-y-4 p-3">
+        <SidebarContent {...props} />
+        <button type="button" className="btn btn-primary w-full" onClick={onClose}>
+          查看结果
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+function SidebarContent({ stats, filters, onChange }: Props) {
   // The numbers match the list, which leaves out empty conversations unless asked.
   const visible = (count: { total: number; non_empty: number } | undefined) =>
     count ? (filters.showEmpty ? count.total : count.non_empty) : 0;
@@ -74,10 +97,7 @@ export function LeftSidebar({
   const workspaces = stats?.top_workspaces.filter((workspace) => visible(workspace) > 0) ?? [];
 
   return (
-    <aside
-      aria-label="筛选"
-      className="border-border bg-sidebar hidden w-57 shrink-0 flex-col justify-between gap-4 overflow-y-auto border-r p-3 md:flex"
-    >
+    <>
       <div className="space-y-4.5">
         <Group title="视图">
           {views.map(([view, name, count]) => (
@@ -167,6 +187,6 @@ export function LeftSidebar({
           <span className="font-mono">{formatCount(stats?.tombstone_count ?? 0)}</span>
         </div>
       </div>
-    </aside>
+    </>
   );
 }

@@ -51,7 +51,8 @@ def upsert_conversation(
     now = utc_now()
     digest = conversation.content_hash()
     existing = conn.execute(
-        "SELECT id, content_hash FROM conversations WHERE provider = ? AND external_id = ?",
+        "SELECT id, content_hash, origin, updated_at FROM conversations "
+        "WHERE provider = ? AND external_id = ?",
         (provider, conversation.external_id),
     ).fetchone()
     values = {
@@ -89,6 +90,13 @@ def upsert_conversation(
         confirm_present(conn, provider, conversation.external_id)
     if existing["content_hash"] == digest:
         return "unchanged"
+    if conversation.origin == existing["origin"] == "web_export" and (
+        values["updated_at"] or ""
+    ) < (existing["updated_at"] or ""):
+        # An export older than the one imported before may still hold messages that are
+        # missing here, but it must not bring back an outdated title or text.
+        added = _merge_messages(conn, existing["id"], conversation.messages, only_new=True)
+        return "updated" if added else "unchanged"
 
     conn.execute(
         """
@@ -141,8 +149,13 @@ def merge_order(stored: Sequence[str], incoming: Sequence[str]) -> list[str]:
 
 
 def _merge_messages(
-    conn: sqlite3.Connection, conversation_id: int, messages: Sequence[CanonicalMessage]
-) -> None:
+    conn: sqlite3.Connection,
+    conversation_id: int,
+    messages: Sequence[CanonicalMessage],
+    *,
+    only_new: bool = False,
+) -> int:
+    """Add and refresh messages. Returns how many were added."""
     stored = {
         row["external_id"]: row
         for row in conn.execute(
@@ -157,7 +170,7 @@ def _merge_messages(
     for message in messages:
         row = stored.get(message.external_id)
         digest = message.content_hash()
-        if row is not None and row["content_hash"] == digest:
+        if row is not None and (only_new or row["content_hash"] == digest):
             continue
         values = {
             "conversation_id": conversation_id,
@@ -209,6 +222,7 @@ def _merge_messages(
             conn.execute(
                 "UPDATE messages SET seq = ? WHERE id = ?", (position[external_id], row["id"])
             )
+    return len(order) - len(stored)
 
 
 def _upsert_attachments(

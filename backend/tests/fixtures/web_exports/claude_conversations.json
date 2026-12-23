@@ -1,0 +1,116 @@
+[
+ {
+  "uuid": "d0000000-0000-4000-8000-000000000001",
+  "name": "新版块结构",
+  "created_at": "2026-01-01T09:00:00.000000Z",
+  "updated_at": "2026-01-01T09:05:00.000000Z",
+  "account": {
+   "uuid": "demo-account"
+  },
+  "chat_messages": [
+   {
+    "uuid": "m1",
+    "sender": "human",
+    "text": "读一下附件",
+    "created_at": "2026-01-01T09:00:00.000000Z",
+    "attachments": [
+     {
+      "file_name": "notes.txt",
+      "file_size": 12,
+      "file_type": "txt",
+      "extracted_content": "附件全文不入库"
+     },
+     {
+      "file_name": "id_rsa",
+      "file_size": 3
+     }
+    ],
+    "files": [
+     {
+      "file_uuid": "file-1",
+      "file_name": "chart.png"
+     }
+    ],
+    "content": [
+     {
+      "type": "text",
+      "text": "读一下附件"
+     }
+    ]
+   },
+   {
+    "uuid": "m2",
+    "sender": "assistant",
+    "text": "",
+    "created_at": "2026-01-01T09:00:00.000000Z",
+    "attachments": [],
+    "files": [],
+    "content": [
+     {
+      "type": "thinking",
+      "thinking": "需要先搜索"
+     },
+     {
+      "type": "tool_use",
+      "id": "t1",
+      "name": "web_search",
+      "input": {
+       "query": "示例"
+      }
+     },
+     {
+      "type": "tool_result",
+      "tool_use_id": "t1",
+      "content": [
+       {
+        "type": "text",
+        "text": "搜索结果"
+       }
+      ]
+     },
+     {
+      "type": "text",
+      "text": "这是结论"
+     }
+    ]
+   },
+   {
+    "uuid": "m3",
+    "sender": "human",
+    "text": "",
+    "created_at": "2026-01-01T09:00:00.000000Z",
+    "attachments": [],
+    "files": [
+     {
+      "file_name": "only-a-file.pdf"
+     }
+    ],
+    "content": []
+   }
+  ]
+ },
+ {
+  "uuid": "d0000000-0000-4000-8000-000000000002",
+  "name": "",
+  "created_at": "2026-01-02T09:00:00Z",
+  "updated_at": "2026-01-02T09:01:00Z",
+  "chat_messages": [
+   {
+    "uuid": "o1",
+    "sender": "human",
+    "text": "旧版提问",
+    "created_at": "2026-01-01T09:00:00.000000Z",
+    "attachments": [],
+    "files": []
+   },
+   {
+    "uuid": "o2",
+    "sender": "assistant",
+    "text": "旧版回答",
+    "created_at": "2026-01-01T09:00:00.000000Z",
+    "attachments": [],
+    "files": []
+   }
+  ]
+ }
+]

@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { Message, ProviderId } from '../api/types';
-import { formatCount, formatFullTime, formatSize, formatTime, PROVIDERS } from '../lib/format';
+import type { Message } from '../api/types';
+import { formatCount, formatFullTime, formatSize, formatTime } from '../lib/format';
 import { Markdown } from './Markdown';
 
 /** Rendering this much Markdown at once would make scrolling stutter. */
@@ -47,11 +47,11 @@ function readable(content: string): string {
 
 function Body({
   message,
-  provider,
+  assistant,
   open,
 }: {
   message: Message;
-  provider: ProviderId;
+  assistant: string;
   open: boolean;
 }) {
   if (message.kind === 'thinking') {
@@ -94,7 +94,7 @@ function Body({
   return (
     <article className={`border-border space-y-2.5 rounded-[10px] border px-4 py-3.5 ${look}`}>
       <header className="text-muted flex items-center justify-between gap-2 text-xs">
-        <strong className="text-foreground">{name || PROVIDERS[provider].label}</strong>
+        <strong className="text-foreground">{name || assistant}</strong>
         <span className="font-mono">
           #{message.seq + 1}
           {message.created_at && (
@@ -112,11 +112,11 @@ function Body({
 
 export const MessageItem = memo(function MessageItem({
   message,
-  provider,
+  assistant,
   highlighted,
 }: {
   message: Message;
-  provider: ProviderId;
+  assistant: string;
   /** Opened from a search hit: scroll here and show the content. */
   highlighted: boolean;
 }) {
@@ -129,7 +129,7 @@ export const MessageItem = memo(function MessageItem({
       ref={element}
       className={`scroll-mt-4 ${highlighted ? 'ring-warning rounded-[10px] ring-2' : ''}`}
     >
-      <Body message={message} provider={provider} open={highlighted} />
+      <Body message={message} assistant={assistant} open={highlighted} />
       {message.attachments.length > 0 && (
         <ul aria-label="附件" className="mt-2 flex flex-wrap gap-1.5">
           {message.attachments.map((attachment) => (

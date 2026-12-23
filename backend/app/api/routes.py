@@ -5,16 +5,21 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from starlette.concurrency import run_in_threadpool
 
 from app import __version__
 from app.adapters import AdapterRegistry
+from app.adapters.exports import ExportError
 from app.api import schemas
+from app.api.uploads import receive_upload
 from app.config import ConfigStore
 from app.db import connect, repository, schema_version, transaction
-from app.services import markdown, sync
+from app.services import importer, markdown, sync
 
 router = APIRouter(prefix="/api/v1")
 
@@ -142,6 +147,53 @@ def run_sync(
         raise HTTPException(409, "A sync is already running")
     try:
         return {"runs": sync.sync_providers(conn, registry, store, providers)}
+    finally:
+        lock.release()
+
+
+_UPLOAD_FORM = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "required": ["file"],
+                    "properties": {
+                        "file": {"type": "string", "format": "binary"},
+                        "provider": {
+                            "type": "string",
+                            "enum": [importer.AUTO, *importer.WEB_PROVIDERS],
+                            "default": importer.AUTO,
+                        },
+                    },
+                }
+            }
+        },
+    }
+}
+
+
+@router.post("/import/web", response_model=schemas.ImportResponse, openapi_extra=_UPLOAD_FORM)
+async def import_web(request: Request, conn: Connection, registry: Registry) -> dict[str, Any]:
+    # Browsers let any website post a form here, and what gets imported cannot be deleted.
+    origin = request.headers.get("origin")
+    if origin is not None and urlsplit(origin).hostname not in ("127.0.0.1", "localhost"):
+        raise HTTPException(403, "Requests from other websites are not allowed")
+    async with receive_upload(request, importer.MAX_UPLOAD_BYTES) as (path, provider):
+        return await run_in_threadpool(_import, request, conn, registry, path, provider)
+
+
+def _import(
+    request: Request, conn: sqlite3.Connection, registry: AdapterRegistry, path: Path, provider: str
+) -> dict[str, Any]:
+    lock = request.app.state.sync_lock
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "正在同步或导入，请等它完成后再试")
+    try:
+        return importer.import_web_export(conn, registry, path, provider)
+    except ExportError as exc:
+        raise HTTPException(422, str(exc)) from exc
     finally:
         lock.release()
 

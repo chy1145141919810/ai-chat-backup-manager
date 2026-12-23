@@ -161,6 +161,16 @@ class SyncResponse(BaseModel):
     runs: list[SyncRun]
 
 
+class ImportResponse(BaseModel):
+    provider: str
+    seen: int
+    created: int
+    updated: int
+    unchanged: int
+    warnings: int
+    detail: str | None
+
+
 class ContextRequest(_Request):
     sanitize: bool = True
     include_tools: bool = False

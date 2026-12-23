@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { listConversations, searchMessages } from '../api/client';
 import type { ConversationSummary, SearchHit } from '../api/types';
 import { toQuery, type Filters } from '../lib/filters';
-import { formatCount, formatTime, PROVIDERS, UNTITLED, workspaceName } from '../lib/format';
+import { formatCount, formatTime, providerName, UNTITLED, workspaceName } from '../lib/format';
 import { errorMessage, useDebounced } from '../lib/hooks';
 import { Snippet } from '../lib/snippet';
-import { Notice, ProviderDot, Skeleton } from './common';
+import { Notice, ProviderDot, Skeleton, WebBadge } from './common';
 
 const PAGE_SIZE = 50;
 const KIND_LABELS = { text: '', thinking: '思考', tool_call: '工具调用', tool_result: '工具结果' };
@@ -132,7 +132,8 @@ function ConversationRow({ conversation }: { conversation: ConversationSummary }
       <span className="text-muted flex w-full items-center justify-between gap-2 text-xs">
         <span className="text-foreground flex items-center gap-1.5 font-medium">
           <ProviderDot provider={provider} />
-          {PROVIDERS[provider].label}
+          {providerName(provider, conversation.origin)}
+          {conversation.origin === 'web_export' && <WebBadge />}
         </span>
         <span>{formatTime(conversation.updated_at ?? conversation.created_at)}</span>
       </span>

@@ -1,4 +1,4 @@
-"""Claude Code sessions (`projects/**/*.jsonl`). Claude.ai exports arrive in M3."""
+"""Claude Code sessions (`projects/**/*.jsonl`). See `claude_export` for Claude.ai."""
 
 from __future__ import annotations
 
@@ -9,13 +9,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from app.adapters import claude_export
 from app.adapters.base import (
-    AdapterNotReadyError,
     BaseProviderAdapter,
     CanonicalConversation,
     ScanEvent,
     ScanWarning,
 )
+from app.adapters.conversations_json import parse_conversations
 from app.adapters.local_files import (
     MessageLog,
     ReadStats,
@@ -64,8 +65,8 @@ class ClaudeAdapter(BaseProviderAdapter):
                     lambda f=file, p=project, i=external_id: _parse(f, p, i),
                 )
 
-    def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation]:
-        raise AdapterNotReadyError("Importing Claude exports is not implemented yet")
+    def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation | ScanWarning]:
+        yield from parse_conversations(export, claude_export.parse_conversation)
 
 
 def _path_id(file: Path) -> str | None:

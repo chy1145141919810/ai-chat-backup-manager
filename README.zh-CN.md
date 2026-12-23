@@ -64,7 +64,7 @@ ai-chat-backup serve
 
 | | 本地来源，自动读取 | 网页导出，手动导入 |
 | --- | --- | --- |
-| **Claude** | Claude Code：`~/.claude` 或 `CLAUDE_CONFIG_DIR` | `.zip` 或 `conversations.json` |
+| **Claude** | Claude Code：`~/.claude` 或 `CLAUDE_CONFIG_DIR` | `.zip`（常规聊天或项目）或 `conversations.json` |
 | **ChatGPT** | Codex：`~/.codex` 或 `CODEX_HOME`，包括 `.jsonl.zst` | `.zip`、`conversations.json` 或 `conversations-000.json` |
 | **Gemini** | Antigravity：`~/.gemini/antigravity` | Google Takeout 的 `.zip`、`MyActivity.json` 或 `MyActivity.html` |
 
@@ -74,8 +74,8 @@ ai-chat-backup serve
 获取导出包：
 
 - **ChatGPT：** 设置 → 数据管理 → 导出数据。
-- **Claude：** 设置 → 隐私 → 导出数据。如果先拿到 `manifest-*.json`，请打开其中 `category` 为
-  `conversations` 的链接，再导入下载到的 `conversations-*.zip`。
+- **Claude：** 设置 → 隐私 → 导出数据。如果先拿到 `manifest-*.json`，请打开其中的链接，再分别导入
+  `conversations-*.zip`（常规聊天）和 `claude_code_cloud-*.zip`（项目的协调者对话与讨论串）。
 - **Gemini：** [Google Takeout](https://takeout.google.com) → 我的活动 → 只选 Gemini 应用，格式建议选 JSON。
 
 以下内容不会归档：

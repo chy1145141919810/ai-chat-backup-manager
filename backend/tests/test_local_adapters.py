@@ -186,7 +186,10 @@ def test_codex_skips_unchanged_threads(
     if with_state:
         create_state(codex, 5, "x")
     monkeypatch.setattr("app.adapters.chatgpt._parse", lambda *_: pytest.fail("parsed"))
-    assert scan(ChatGPTAdapter(), codex, OLD) == [UnchangedConversation(external_id=THREAD)]
+    title = "x" if with_state else None
+    assert scan(ChatGPTAdapter(), codex, OLD) == [
+        UnchangedConversation(external_id=THREAD, title=title)
+    ]
     monkeypatch.undo()
     # A change in any file of the thread refreshes the whole thread.
     set_time(rollout(codex, SEGMENT), LATER)

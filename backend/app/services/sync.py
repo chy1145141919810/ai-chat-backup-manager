@@ -142,7 +142,7 @@ def _consume(
     provider = adapter.provider_id
     known = repository.known_external_ids(conn, provider)
     unknown: set[str] = set()
-    present: list[str] = []
+    present: list[UnchangedConversation] = []
     warnings: set[str] = set()
     for event in adapter.scan_incremental(paths, since):
         if isinstance(event, ScanWarning):
@@ -153,7 +153,7 @@ def _consume(
             continue
         if isinstance(event, UnchangedConversation):
             if event.external_id in known:
-                present.append(event.external_id)
+                present.append(event)
                 outcomes.setdefault(event.external_id, "unchanged")
             else:
                 unknown.add(event.external_id)
@@ -167,7 +167,9 @@ def _consume(
         if outcomes.get(event.external_id, "unchanged") == "unchanged":
             outcomes[event.external_id] = outcome
     with transaction(conn):
-        for external_id in present:
-            repository.confirm_present(conn, provider, external_id)
+        for event in present:
+            repository.confirm_present(conn, provider, event.external_id)
+            if event.title and repository.rename(conn, provider, event.external_id, event.title):
+                outcomes[event.external_id] = "updated"
     counts.warnings = max(counts.warnings, len(warnings))
     return unknown

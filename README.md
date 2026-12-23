@@ -69,7 +69,7 @@ history and can take minutes. Later ones only read what changed.
 
 | | Local source, read automatically | Web export, imported by you |
 | --- | --- | --- |
-| **Claude** | Claude Code: `~/.claude` or `CLAUDE_CONFIG_DIR` | `.zip` or `conversations.json` |
+| **Claude** | Claude Code: `~/.claude` or `CLAUDE_CONFIG_DIR` | `.zip` (chats or projects) or `conversations.json` |
 | **ChatGPT** | Codex: `~/.codex` or `CODEX_HOME`, including `.jsonl.zst` | `.zip`, `conversations.json` or `conversations-000.json` |
 | **Gemini** | Antigravity: `~/.gemini/antigravity` | Google Takeout `.zip`, `MyActivity.json` or `MyActivity.html` |
 
@@ -79,8 +79,9 @@ the content. Importing the same export again adds nothing twice and keeps your s
 How to get an export:
 
 - **ChatGPT:** Settings → Data controls → Export data.
-- **Claude:** Settings → Privacy → Export data. If you get a `manifest-*.json` first, open its link
-  with the category `conversations` and import the `conversations-*.zip` behind it.
+- **Claude:** Settings → Privacy → Export data. If you get a `manifest-*.json` first, open its
+  links and import `conversations-*.zip` (chats) and `claude_code_cloud-*.zip` (projects with their
+  coordinator and threads).
 - **Gemini:** [Google Takeout](https://takeout.google.com) → My Activity → only Gemini Apps.
   Choose JSON if you can.
 

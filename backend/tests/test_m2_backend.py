@@ -114,7 +114,7 @@ def test_existing_messages_are_indexed_by_the_migration(tmp_path: Path) -> None:
     store(conn, "a", "迁移之前的消息", "english only")
     conn.close()
     conn = connect(path)
-    assert migrate(conn) == 4
+    assert migrate(conn) == 5
     assert hits(conn, "迁移") == ["迁移之前的消息"]
     store(conn, "a", "迁移之后改写")
     assert hits(conn, "之前") == []

@@ -325,6 +325,7 @@ def test_claude_manifest_is_explained(client: TestClient, tmp_path: Path) -> Non
         assert response.status_code == 422
         assert "导出清单" in response.json()["detail"]
         assert "conversations-*.zip" in response.json()["detail"]
+        assert "claude_code_cloud-*.zip" in response.json()["detail"]
         assert link not in response.text
 
 

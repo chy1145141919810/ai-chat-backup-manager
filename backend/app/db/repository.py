@@ -272,7 +272,11 @@ def _upsert_attachments(
 
 
 def known_external_ids(conn: sqlite3.Connection, provider: str) -> set[str]:
-    rows = conn.execute("SELECT external_id FROM conversations WHERE provider = ?", (provider,))
+    """Archived conversations, except those a migration wants to be read again."""
+    rows = conn.execute(
+        "SELECT external_id FROM conversations WHERE provider = ? AND content_hash != ''",
+        (provider,),
+    )
     return {row["external_id"] for row in rows}
 
 
@@ -283,6 +287,19 @@ def confirm_present(conn: sqlite3.Connection, provider: str, external_id: str) -
         "WHERE provider = ? AND external_id = ?",
         (utc_now(), provider, external_id),
     )
+
+
+def rename(conn: sqlite3.Connection, provider: str, external_id: str, title: str) -> bool:
+    """Take over a title that changed while the content did not. Returns whether it did.
+
+    The hash covers the title too. It is replaced, so that it cannot match a later state.
+    """
+    cursor = conn.execute(
+        "UPDATE conversations SET title = ?, content_hash = 'renamed' "
+        "WHERE provider = ? AND external_id = ? AND origin = 'local' AND title IS NOT ?",
+        (title, provider, external_id, title),
+    )
+    return cursor.rowcount > 0
 
 
 def mark_missing_sources(
@@ -322,14 +339,16 @@ _SUMMARY_COLUMNS = """
 _NOT_EMPTY = "EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id)"
 
 # Threads that an application started by itself: subagents, the approval reviews of Codex,
-# and anything the user never wrote in. A star is a sign that the user cares anyway.
+# and local ones the user never wrote in. Imports are the user's own choice, and a star is a
+# sign that the user cares anyway.
 _INTERNAL = """
     SELECT i.id FROM conversations i WHERE i.starred = 0 AND (
         json_extract(i.metadata, '$.parent_thread_id') IS NOT NULL
         OR json_extract(i.metadata, '$.parent_session_id') IS NOT NULL
         OR (i.provider = 'chatgpt' AND i.origin = 'local'
             AND i.title = 'Guardian review' COLLATE NOCASE)
-        OR (EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = i.id)
+        OR (i.origin = 'local'
+            AND EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = i.id)
             AND NOT EXISTS (
                 SELECT 1 FROM messages m WHERE m.conversation_id = i.id AND m.role = 'user'))
     )

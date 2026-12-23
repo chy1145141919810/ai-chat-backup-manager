@@ -111,7 +111,7 @@ def test_archived_titles_are_corrected_once(tmp_path: Path) -> None:
     conn.close()
 
     conn = connect(tmp_path / "store")
-    assert migrate(conn) == 4
+    assert migrate(conn) == 5
     titles = dict(conn.execute("SELECT external_id, title FROM conversations").fetchall())
     assert titles == {
         "marked": "Real question",

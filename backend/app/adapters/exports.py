@@ -151,10 +151,16 @@ class ExportFile:
             head = handle.read(1024).decode("utf-8-sig", "ignore")
         return head.lstrip().startswith(char)
 
-    def records(self, name: str) -> Iterator[Any]:
-        """Stream the elements of a JSON array, so only one is in memory at a time."""
+    def records(self, name: str, *, key: str | None = None) -> Iterator[Any]:
+        """Stream the elements of a JSON array, so only one is in memory at a time.
+
+        With ``key``, the array is the value of that key in an object.
+        """
         with self.open(name) as handle:
-            yield from _JsonArray(handle)
+            array = _JsonArray(handle)
+            if key is not None:
+                array.enter(key)
+            yield from array
 
 
 class _JsonArray:
@@ -199,6 +205,24 @@ class _JsonArray:
                     raise ExportError("JSON 内容不完整或已损坏") from exc
             self._fill(size)
             size *= 2
+
+    def enter(self, key: str) -> None:
+        """Move to the value of ``key`` in an object."""
+        found = self._next_char() == "{"
+        while found:
+            self._pos += 1
+            if self._next_char() != '"':
+                break
+            name = self._element()
+            if self._next_char() != ":":
+                break
+            self._pos += 1
+            self._next_char()
+            if name == key:
+                return
+            self._element()
+            found = self._next_char() == ","
+        raise ExportError("文件不是预期的 JSON 结构")
 
     def __iter__(self) -> Iterator[Any]:
         if self._next_char() != "[":

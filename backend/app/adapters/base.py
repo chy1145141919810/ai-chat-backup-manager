@@ -97,6 +97,9 @@ class UnchangedConversation(_Canonical):
     """Still present at the source, but not modified since the previous sync."""
 
     external_id: str = Field(min_length=1)
+    title: str | None = Field(
+        default=None, description="The present title, if it is known without reading the content"
+    )
 
 
 class ScanWarning(_Canonical):

@@ -10,6 +10,10 @@ First public version.
 - Incremental, read-only sync of Claude Code, Codex and Antigravity.
 - Import of the official exports of ChatGPT, Claude and Gemini (Google Takeout), with automatic
   recognition of the platform.
+- Import of Claude projects (`claude_code_cloud-*.zip`): one conversation for the timeline with the
+  coordinator and one for each thread.
+- Titles as shown in the apps: thread names of Codex and custom titles of Claude Code. A new name
+  is taken over even if the conversation itself has not changed.
 
 ### Use
 

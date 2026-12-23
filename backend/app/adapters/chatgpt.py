@@ -48,6 +48,7 @@ _THREAD_COLUMNS = (
     "created_at",
     "updated_at",
     "cwd",
+    "name",
     "title",
     "model",
     "first_user_message",
@@ -124,6 +125,7 @@ class ChatGPTAdapter(BaseProviderAdapter):
                 members,
                 since,
                 lambda i=thread_id, m=members: _parse(i, m, threads.get(i, {})),
+                title=_thread_title(threads.get(thread_id, {})),
             )
 
     def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation | ScanWarning]:
@@ -147,6 +149,14 @@ def _read_threads(root: Path) -> list[dict[str, Any]]:
         return []
     rows = query_readonly(max(versions)[1], "threads", _THREAD_COLUMNS)
     return [row for row in rows if row.get("id")]
+
+
+def _thread_title(thread: dict[str, Any]) -> str | None:
+    """`name` is what Codex shows; `title` often is just the beginning of the first prompt."""
+    for column in ("name", "title", "first_user_message"):
+        if title := make_title(thread.get(column)):
+            return title
+    return None
 
 
 def _meta_id(payload: dict[str, Any]) -> str | None:
@@ -249,9 +259,7 @@ def _parse(thread_id: str, files: list[Path], thread: dict[str, Any]) -> Canonic
     }
     return CanonicalConversation(
         external_id=thread_id,
-        title=make_title(thread.get("title"))
-        or make_title(thread.get("first_user_message"))
-        or first_user_text,
+        title=_thread_title(thread) or first_user_text,
         workspace=workspace or optional_text(thread.get("cwd")),
         model=model or optional_text(thread.get("model")),
         source_path=clean_text(str(files[-1])),

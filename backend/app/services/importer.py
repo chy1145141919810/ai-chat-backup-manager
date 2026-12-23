@@ -12,6 +12,7 @@ from typing import Any
 
 from app.adapters import AdapterRegistry
 from app.adapters.base import CanonicalConversation, ScanWarning
+from app.adapters.claude_cloud_export import cloud_files
 from app.adapters.exports import ExportError, ExportFile
 from app.adapters.gemini_export import activity_files
 from app.db import repository, transaction
@@ -40,6 +41,8 @@ def detect_provider(path: Path) -> str | None:
                             return provider
                 if index >= 20:
                     break
+        if cloud_files(export):
+            return "claude"
         return "gemini" if activity_files(export) else None
 
 
@@ -72,8 +75,9 @@ def import_web_export(
     """
     if provider in (AUTO, "claude") and _is_claude_manifest(path):
         raise ExportError(
-            "这是 Claude 的导出清单，里面只有下载链接，没有对话。请先打开清单中 category 为 "
-            "conversations 的链接，下载 conversations-*.zip，再导入那个压缩包"
+            "这是 Claude 的导出清单，里面只有下载链接，没有对话。请先打开清单中的链接，下载 "
+            "conversations-*.zip（常规聊天）或 claude_code_cloud-*.zip（项目协调者与讨论串），"
+            "再分别导入这些压缩包"
         )
     if provider == AUTO:
         detected = detect_provider(path)

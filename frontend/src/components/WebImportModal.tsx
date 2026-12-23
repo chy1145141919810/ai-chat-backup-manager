@@ -36,8 +36,8 @@ function Guide() {
         <div>
           <dt className="font-medium">Claude</dt>
           <dd className="text-muted">
-            设置 → 隐私 → 导出数据。如果先下载到 manifest-*.json 清单，请打开其中 category 为
-            conversations 的链接，再导入下载到的 conversations-*.zip。
+            设置 → 隐私 → 导出数据。如果先下载到 manifest-*.json 清单，请打开其中的链接，再分别导入
+            conversations-*.zip（常规聊天）和 claude_code_cloud-*.zip（项目协调者与讨论串）。
           </dd>
         </div>
         <div>

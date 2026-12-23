@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 from collections.abc import Iterator, Sequence
 from datetime import datetime
@@ -16,13 +17,16 @@ from app.adapters.base import (
     ScanEvent,
     ScanWarning,
 )
+from app.adapters.claude_cloud_export import cloud_files, parse_cloud_export
 from app.adapters.conversations_json import parse_conversations
+from app.adapters.exports import ExportFile
 from app.adapters.local_files import (
     MessageLog,
     ReadStats,
     as_dict,
     blocks_text,
     clean_text,
+    make_title,
     missing_folders,
     optional_text,
     parse_time,
@@ -31,9 +35,11 @@ from app.adapters.local_files import (
     to_json,
     walk_files,
 )
+from app.security import is_sensitive_path
 from app.titles import fallback_title, prompt_title
 
 _UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+_MAX_TITLE_BYTES = 64 * 1024
 
 
 class ClaudeAdapter(BaseProviderAdapter):
@@ -58,15 +64,23 @@ class ClaudeAdapter(BaseProviderAdapter):
                         file.stem, [file], None, lambda f=file, p=project: _parse(f, p, None)
                     )
                     continue
+                title_file = _title_file(file)
                 yield scan_conversation(
                     external_id,
-                    [file],
+                    [file, title_file] if title_file else [file],
                     since,
                     lambda f=file, p=project, i=external_id: _parse(f, p, i),
+                    title=_read_title(title_file),
                 )
 
     def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation | ScanWarning]:
-        yield from parse_conversations(export, claude_export.parse_conversation)
+        with ExportFile(export) as opened:
+            is_cloud = cloud_files(opened) is not None
+            has_chats = bool(opened.conversation_files())
+        if is_cloud:
+            yield from parse_cloud_export(export)
+        if has_chats or not is_cloud:
+            yield from parse_conversations(export, claude_export.parse_conversation)
 
 
 def _path_id(file: Path) -> str | None:
@@ -86,6 +100,23 @@ def _path_id(file: Path) -> str | None:
     return None
 
 
+def _title_file(session: Path) -> Path | None:
+    """Where the app keeps the title that the user gave a session."""
+    file = session.with_suffix("") / "custom-title.json"
+    return file if not is_sensitive_path(file) and file.is_file() else None
+
+
+def _read_title(file: Path | None) -> str | None:
+    if file is None:
+        return None
+    try:
+        with file.open("rb") as handle:
+            data = json.loads(handle.read(_MAX_TITLE_BYTES))
+    except (OSError, ValueError, RecursionError):
+        return None  # being written, or damaged; the session itself is still fine
+    return make_title(as_dict(data).get("customTitle"))
+
+
 def _parse(file: Path, project: str, external_id: str | None) -> CanonicalConversation:
     log = MessageLog()
     stats = ReadStats()
@@ -96,12 +127,15 @@ def _parse(file: Path, project: str, external_id: str | None) -> CanonicalConver
     branch: str | None = None
     title: str | None = None
     spare_title: str | None = None
+    custom_title: str | None = None
     model: str | None = None
     first_time: datetime | None = None
     last_time: datetime | None = None
 
     for index, record in enumerate(read_jsonl(file, stats)):
         kind = record.get("type")
+        if kind == "custom-title":
+            custom_title = make_title(record.get("customTitle")) or custom_title
         if kind not in ("user", "assistant") or record.get("isMeta") is True:
             continue
         session = session or optional_text(record.get("sessionId"))
@@ -171,7 +205,7 @@ def _parse(file: Path, project: str, external_id: str | None) -> CanonicalConver
         details["parent_session_id"] = external_id.split(":")[0]
     return CanonicalConversation(
         external_id=external_id or session or file.stem,
-        title=title or spare_title,
+        title=_read_title(_title_file(file)) or custom_title or title or spare_title,
         workspace=workspace or clean_text(project),
         model=model,
         source_path=clean_text(str(file)),

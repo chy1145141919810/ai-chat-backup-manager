@@ -37,6 +37,7 @@ from app.adapters.local_files import (
     to_json,
     walk_files,
 )
+from app.workspaces import comparable_path, innermost, strip_extended_prefix
 
 _FOLDERS = ("sessions", "archived_sessions")
 _SUFFIXES = (".jsonl", ".jsonl.zst")
@@ -83,10 +84,12 @@ class ChatGPTAdapter(BaseProviderAdapter):
             yield warning
             return
         threads: dict[str, dict[str, Any]] = {}
+        projects: dict[str, str] = {}
         files: dict[str, Path] = {}
         for root in paths:
             for thread in _read_threads(root):
                 threads.setdefault(str(thread["id"]), thread)
+            projects = {**_read_projects(root), **projects}
             for folder in _FOLDERS:
                 for found in walk_files(root / folder, _SUFFIXES):
                     if isinstance(found, ScanWarning):
@@ -124,8 +127,8 @@ class ChatGPTAdapter(BaseProviderAdapter):
                 thread_id,
                 members,
                 since,
-                lambda i=thread_id, m=members: _parse(i, m, threads.get(i, {})),
-                title=_thread_title(threads.get(thread_id, {})),
+                lambda i=thread_id, m=members: _parse(i, m, threads.get(i, {}), projects),
+                known=_known(threads.get(thread_id, {}), projects),
             )
 
     def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation | ScanWarning]:
@@ -139,16 +142,47 @@ def _preference(file: Path) -> tuple[float, bool]:
         return 0.0, False
 
 
-def _read_threads(root: Path) -> list[dict[str, Any]]:
+def _state_file(root: Path) -> Path | None:
     versions = [
         (int(match[1]), path)
         for path in root.glob("state_*.sqlite")
         if (match := _STATE.fullmatch(path.name))
     ]
-    if not versions:
-        return []
-    rows = query_readonly(max(versions)[1], "threads", _THREAD_COLUMNS)
+    return max(versions)[1] if versions else None
+
+
+def _read_threads(root: Path) -> list[dict[str, Any]]:
+    file = _state_file(root)
+    rows = query_readonly(file, "threads", _THREAD_COLUMNS) if file else []
     return [row for row in rows if row.get("id")]
+
+
+def _read_projects(root: Path) -> dict[str, str]:
+    """The folders of the projects in Codex, each with the name of its project."""
+    file = _state_file(root)
+    if file is None:
+        return {}
+    names = {
+        row.get("id"): name
+        for row in query_readonly(file, "projects", ("id", "name"))
+        if (name := make_title(row.get("name")))
+    }
+    return {
+        comparable_path(path): names[row["project_id"]]
+        for row in query_readonly(file, "project_roots", ("project_id", "path"))
+        if row.get("project_id") in names and (path := optional_text(row.get("path")))
+    }
+
+
+def _known(thread: dict[str, Any], projects: dict[str, str]) -> dict[str, Any]:
+    """What the database alone tells about a thread."""
+    known: dict[str, Any] = {"title": _thread_title(thread)}
+    cwd = optional_text(thread.get("cwd"))
+    # Without any project, the tables may just be missing or unreadable.
+    if cwd and projects:
+        project = innermost(cwd, projects)
+        known |= {"category": "project" if project else "code", "workspace": project}
+    return known
 
 
 def _thread_title(thread: dict[str, Any]) -> str | None:
@@ -171,7 +205,9 @@ def _thread_id(file: Path) -> str:
     return _file_id(file)
 
 
-def _parse(thread_id: str, files: list[Path], thread: dict[str, Any]) -> CanonicalConversation:
+def _parse(
+    thread_id: str, files: list[Path], thread: dict[str, Any], projects: dict[str, str]
+) -> CanonicalConversation:
     log = MessageLog()
     stats = ReadStats()
     meta: dict[str, Any] = {}
@@ -250,7 +286,11 @@ def _parse(thread_id: str, files: list[Path], thread: dict[str, Any]) -> Canonic
                     created_at=at,
                 )
 
+    cwd = optional_text(thread.get("cwd"))
+    workspace = workspace or (strip_extended_prefix(cwd) if cwd else None)
+    project = innermost(cwd or workspace, projects) if cwd or workspace else None
     metadata = {
+        "cwd": workspace if project else None,
         "archived": bool(thread.get("archived")) or "archived_sessions" in files[-1].parts,
         "git_branch": optional_text(thread.get("git_branch"))
         or optional_text(as_dict(meta.get("git")).get("branch")),
@@ -260,7 +300,8 @@ def _parse(thread_id: str, files: list[Path], thread: dict[str, Any]) -> Canonic
     return CanonicalConversation(
         external_id=thread_id,
         title=_thread_title(thread) or first_user_text,
-        workspace=workspace or optional_text(thread.get("cwd")),
+        category="project" if project else "code",
+        workspace=project or workspace,
         model=model or optional_text(thread.get("model")),
         source_path=clean_text(str(files[-1])),
         created_at=parse_time(meta.get("timestamp"))

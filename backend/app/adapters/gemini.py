@@ -43,7 +43,10 @@ _SUMMARY_COLUMNS = (
     "preview",
     "last_modified_time",
     "workspace_uris",
+    "project_id",
 )
+# What Antigravity stores for conversations that belong to no project.
+_NO_PROJECT = "outside-of-project"
 _ARTIFACT_TYPES = {
     ".md": "text/markdown",
     ".html": "text/html",
@@ -96,11 +99,28 @@ class GeminiAdapter(BaseProviderAdapter):
                     [transcript, *artifacts],
                     since,
                     lambda i=folder.name, t=transcript, a=artifacts, s=summary: _parse(i, t, a, s),
+                    known=_known(summary),
                 )
 
     def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation | ScanWarning]:
         with ExportFile(export) as opened:
             yield from gemini_export.parse_activity(opened)
+
+
+def _project_id(summary: dict[str, Any]) -> str | None:
+    project_id = optional_text(summary.get("project_id"))
+    return None if project_id == _NO_PROJECT else project_id
+
+
+def _known(summary: dict[str, Any]) -> dict[str, Any]:
+    """What the database alone tells about a conversation."""
+    if "project_id" not in summary:
+        return {}
+    project_id = _project_id(summary)
+    return {
+        "category": "project" if project_id else "code",
+        "metadata": {"project_id": project_id},
+    }
 
 
 def _transcript(folder: Path) -> Path | None:
@@ -172,6 +192,8 @@ def _parse(
 
     messages = log.values()
     metadata: dict[str, Any] = {"skipped_lines": stats.bad_lines} if stats.bad_lines else {}
+    if project_id := _project_id(summary):
+        metadata["project_id"] = project_id
     attachments = [_attachment(path) for path in artifacts]
     target = next(
         (i for i in reversed(range(len(messages))) if messages[i].role == "assistant"), None
@@ -183,6 +205,7 @@ def _parse(
 
     return CanonicalConversation(
         external_id=conversation_id,
+        category="project" if project_id else "code",
         title=make_title(summary.get("title"))
         or make_title(summary.get("preview"))
         or first_user_text,

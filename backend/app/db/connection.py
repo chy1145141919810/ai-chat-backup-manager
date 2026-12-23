@@ -12,6 +12,7 @@ from pathlib import Path
 
 from app.db.cjk import cjk_bigrams
 from app.titles import fallback_title, prompt_title
+from app.workspaces import is_scratch_folder
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +32,7 @@ def connect(path: Path) -> sqlite3.Connection:
     conn.create_function("cjk_bigrams", 1, cjk_bigrams, deterministic=True)  # used by triggers
     conn.create_function("prompt_title", 1, prompt_title, deterministic=True)  # and migrations
     conn.create_function("fallback_title", 1, fallback_title, deterministic=True)
+    conn.create_function("is_scratch_folder", 1, is_scratch_folder, deterministic=True)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA synchronous = NORMAL")  # safe against corruption in WAL mode

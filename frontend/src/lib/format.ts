@@ -1,4 +1,4 @@
-import type { Origin, ProviderId, Timestamp } from '../api/types';
+import type { Category, Origin, ProviderId, Timestamp } from '../api/types';
 
 interface ProviderStyle {
   short: string;
@@ -34,9 +34,35 @@ export const PROVIDERS: Record<ProviderId, ProviderStyle> = {
   },
 };
 
-/** A web export comes from the chat itself, not from the coding tool of the same company. */
-export const providerName = (provider: ProviderId, origin: Origin) =>
-  origin === 'web_export' ? PROVIDERS[provider].webLabel : PROVIDERS[provider].label;
+export const CATEGORIES: Category[] = ['chat', 'code', 'project'];
+
+const CATEGORY_NAMES: Record<ProviderId, Record<Category, string>> = {
+  claude: { chat: 'Claude 聊天', code: 'Claude Code', project: 'Claude 项目' },
+  chatgpt: { chat: 'ChatGPT 聊天', code: 'Codex', project: 'Codex 项目' },
+  gemini: { chat: 'Gemini 聊天', code: 'Antigravity', project: 'Antigravity 项目' },
+  mock: { chat: 'Mock 聊天', code: 'Mock', project: 'Mock 项目' },
+};
+
+/** The name of a category in the filters. */
+export const categoryName = (provider: ProviderId, category: Category) =>
+  CATEGORY_NAMES[provider][category];
+
+interface Source {
+  provider: ProviderId;
+  origin: Origin;
+  category: Category;
+}
+
+/** What kind of conversation it is, for example "Claude 项目". */
+export const kindName = ({ provider, origin, category }: Source) =>
+  // Projects on the website are not those of the coding tool.
+  origin === 'web_export' && category === 'project'
+    ? `${PROVIDERS[provider].webLabel} 项目`
+    : categoryName(provider, category);
+
+/** Who answers: the chat of the website or the coding tool of the same company. */
+export const assistantName = ({ provider, origin }: Source) =>
+  origin === 'web_export' ? PROVIDERS[provider].webLabel : categoryName(provider, 'code');
 
 export const UNTITLED = '未命名对话';
 
@@ -67,9 +93,11 @@ export function formatTime(value: Timestamp | null): string {
 export const shortenHome = (path: string) =>
   path.replace(/^(?:[A-Za-z]:[\\/]Users[\\/][^\\/]+|\/(?:home|Users)\/[^/]+)/i, '~');
 
-const folders = (path: string) => path.split(/[\\/]+/).filter(Boolean);
+/** A workspace is a path or the name of a project, which can contain a slash as well. */
+const folders = (workspace: string) =>
+  /^(?:[A-Za-z]:)?[\\/]/.test(workspace) ? workspace.split(/[\\/]+/).filter(Boolean) : [workspace];
 
-/** The last folder of a workspace path. */
+/** The last folder of a workspace path, or the name of the project. */
 export const workspaceName = (path: string) => folders(path).at(-1) ?? path;
 
 /** Names for a list of workspaces, with as many parent folders as it takes to tell them apart. */

@@ -9,7 +9,14 @@ import {
 } from 'react';
 import { exportUrl, getConversation, updateConversation } from '../api/client';
 import type { ConversationDetail, ConversationUpdate } from '../api/types';
-import { formatCount, formatFullTime, providerName, UNTITLED, workspaceName } from '../lib/format';
+import {
+  assistantName,
+  formatCount,
+  formatFullTime,
+  kindName,
+  UNTITLED,
+  workspaceName,
+} from '../lib/format';
 import { errorMessage, useAsync } from '../lib/hooks';
 import { contains, toItems, type StepMode } from '../lib/steps';
 import { ContinueContextModal } from './ContinueContextModal';
@@ -151,8 +158,8 @@ function MessageStream({
   /** Where to continue reading after the mode was changed. */
   anchor: Anchor | undefined;
 }) {
-  const { messages, provider, origin } = conversation;
-  const assistant = providerName(provider, origin);
+  const { messages } = conversation;
+  const assistant = assistantName(conversation);
   const items = useMemo(() => toItems(messages, mode, messageId), [messages, mode, messageId]);
   const target = items.findIndex((item) => contains(item, anchor?.id ?? messageId));
   const [start, setStart] = useState(Math.max(0, target - 10));
@@ -285,7 +292,7 @@ function Reader({
           <div className="text-muted flex flex-wrap items-center gap-2 text-xs">
             <span className="border-border text-foreground inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5">
               <ProviderDot provider={conversation.provider} />
-              {providerName(conversation.provider, conversation.origin)}
+              {kindName(conversation)}
             </span>
             {conversation.origin === 'web_export' && <WebBadge />}
             {conversation.model && <span className="font-mono">{conversation.model}</span>}

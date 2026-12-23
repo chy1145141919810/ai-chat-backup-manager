@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import type { ProviderId, Stats } from '../api/types';
 import type { Filters, View } from '../lib/filters';
-import { formatCount, PROVIDERS, workspaceLabels } from '../lib/format';
+import { CATEGORIES, categoryName, formatCount, PROVIDERS, workspaceLabels } from '../lib/format';
 import { Modal, ProviderDot } from './common';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -78,7 +78,7 @@ export function FilterDrawer({ onClose, ...props }: Props & { onClose: () => voi
 }
 
 function SidebarContent({ stats, filters, onChange }: Props) {
-  // The platforms are counted within the other filters, workspaces and tags within the platform.
+  // The platforms are counted within the other filters, workspaces and tags within the source.
   const views: [View, string, number | undefined][] = [
     ['all', '全部对话', stats?.view_counts.all],
     ['starred', '星标收藏', stats?.view_counts.starred],
@@ -110,22 +110,46 @@ function SidebarContent({ stats, filters, onChange }: Props) {
           <Item
             active={!filters.provider}
             count={stats?.provider_counts.reduce((sum, { total }) => sum + total, 0)}
-            onClick={() => onChange({ provider: undefined })}
+            onClick={() => onChange({ provider: undefined, category: undefined })}
           >
             全部平台
           </Item>
           {providers.map((provider) => (
-            <Item
-              key={provider}
-              active={filters.provider === provider}
-              count={
-                stats && (stats.provider_counts.find((c) => c.provider === provider)?.total ?? 0)
-              }
-              onClick={() => onChange({ provider })}
-            >
-              <ProviderDot provider={provider} />
-              {PROVIDERS[provider].short}
-            </Item>
+            <Fragment key={provider}>
+              <Item
+                active={filters.provider === provider}
+                count={
+                  stats && (stats.provider_counts.find((c) => c.provider === provider)?.total ?? 0)
+                }
+                onClick={() => onChange({ provider, category: undefined })}
+              >
+                <ProviderDot provider={provider} />
+                {PROVIDERS[provider].short}
+              </Item>
+              {filters.provider === provider && (
+                <div
+                  role="group"
+                  aria-label={`${PROVIDERS[provider].short} 子分类`}
+                  className="border-border my-0.5 ml-3.5 border-l pl-1.5"
+                >
+                  {CATEGORIES.map((category) => (
+                    <Item
+                      key={category}
+                      active={filters.category === category}
+                      count={
+                        stats &&
+                        (stats.category_counts.find((c) => c.category === category)?.total ?? 0)
+                      }
+                      onClick={() =>
+                        onChange({ category: filters.category === category ? undefined : category })
+                      }
+                    >
+                      {categoryName(provider, category)}
+                    </Item>
+                  ))}
+                </div>
+              )}
+            </Fragment>
           ))}
         </Group>
         <Group title="工作区">

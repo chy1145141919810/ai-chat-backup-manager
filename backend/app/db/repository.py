@@ -17,7 +17,12 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from app.adapters.base import CanonicalAttachment, CanonicalConversation, CanonicalMessage
+from app.adapters.base import (
+    CanonicalAttachment,
+    CanonicalConversation,
+    CanonicalMessage,
+    UnchangedConversation,
+)
 from app.db.cjk import is_cjk_pair
 
 UpsertOutcome = Literal["created", "updated", "unchanged"]
@@ -59,6 +64,7 @@ def upsert_conversation(
         "provider": provider,
         "external_id": conversation.external_id,
         "origin": conversation.origin,
+        "category": conversation.category,
         "title": conversation.title,
         "workspace": conversation.workspace,
         "model": conversation.model,
@@ -74,10 +80,11 @@ def upsert_conversation(
         cursor = conn.execute(
             """
             INSERT INTO conversations (
-                provider, external_id, origin, title, workspace, model, source_path,
+                provider, external_id, origin, category, title, workspace, model, source_path,
                 created_at, updated_at, content_hash, metadata, first_synced_at, last_synced_at
             ) VALUES (
-                :provider, :external_id, :origin, :title, :workspace, :model, :source_path,
+                :provider, :external_id, :origin, :category, :title, :workspace, :model,
+                :source_path,
                 :created_at, :updated_at, :content_hash, :metadata, :now, :now
             )
             """,
@@ -101,6 +108,8 @@ def upsert_conversation(
     conn.execute(
         """
         UPDATE conversations SET
+            category = CASE WHEN origin = 'local' AND :origin != 'local' THEN category
+                ELSE :category END,
             origin = CASE WHEN origin = 'local' THEN origin ELSE :origin END,
             title = COALESCE(:title, title),
             workspace = COALESCE(:workspace, workspace),
@@ -289,17 +298,45 @@ def confirm_present(conn: sqlite3.Connection, provider: str, external_id: str) -
     )
 
 
-def rename(conn: sqlite3.Connection, provider: str, external_id: str, title: str) -> bool:
-    """Take over a title that changed while the content did not. Returns whether it did.
+def refresh(conn: sqlite3.Connection, provider: str, event: UnchangedConversation) -> bool:
+    """Take over what changed although the content did not. Returns whether anything did.
 
-    The hash covers the title too. It is replaced, so that it cannot match a later state.
+    A project replaces the folder as workspace. The folder is kept as `cwd` in the metadata
+    and comes back when the conversation leaves the project.
     """
-    cursor = conn.execute(
-        "UPDATE conversations SET title = ?, content_hash = 'renamed' "
-        "WHERE provider = ? AND external_id = ? AND origin = 'local' AND title IS NOT ?",
-        (title, provider, external_id, title),
+    row = conn.execute(
+        "SELECT id, title, category, workspace, metadata FROM conversations "
+        "WHERE provider = ? AND external_id = ? AND origin = 'local'",
+        (provider, event.external_id),
+    ).fetchone()
+    if row is None:
+        return False
+    category = event.category or row["category"]
+    workspace = row["workspace"]
+    old = json.loads(row["metadata"])
+    metadata = dict(old)
+    if event.workspace and event.workspace != workspace:
+        if workspace:
+            metadata.setdefault("cwd", workspace)
+        workspace = event.workspace
+    elif category != "project" and "cwd" in metadata:
+        workspace = metadata.pop("cwd")
+    metadata = {k: v for k, v in {**metadata, **event.metadata}.items() if v is not None}
+    title = event.title or row["title"]
+    if (title, category, workspace, metadata) == (
+        row["title"],
+        row["category"],
+        row["workspace"],
+        old,
+    ):
+        return False
+    # The hash covers these fields. It is replaced, so that it cannot match a later state.
+    conn.execute(
+        "UPDATE conversations SET title = ?, category = ?, workspace = ?, metadata = ?, "
+        "content_hash = 'refreshed' WHERE id = ?",
+        (title, category, workspace, _json(metadata), row["id"]),
     )
-    return cursor.rowcount > 0
+    return True
 
 
 def mark_missing_sources(
@@ -329,7 +366,7 @@ def mark_missing_sources(
 # --- Reading conversations ------------------------------------------------------------
 
 _SUMMARY_COLUMNS = """
-    c.id, c.provider, c.external_id, c.origin, c.title, c.workspace, c.model,
+    c.id, c.provider, c.external_id, c.origin, c.category, c.title, c.workspace, c.model,
     c.created_at, c.updated_at, c.starred, c.source_missing, c.missing_since,
     c.first_synced_at, c.last_synced_at, c.source_path, c.metadata,
     (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id) AS message_count
@@ -373,10 +410,11 @@ class ConversationFilter:
     source_missing: bool | None = None
     hide_empty: bool = False
     hide_internal: bool = False
+    category: str | None = None
 
     def where(self) -> tuple[str, list[Any]]:
         clauses, params = ["1 = 1"], []
-        for column in ("provider", "starred", "source_missing"):
+        for column in ("provider", "category", "starred", "source_missing"):
             value = getattr(self, column)
             if value is not None:
                 clauses.append(f"c.{column} = ?")
@@ -653,9 +691,10 @@ def vault_stats(
 ) -> dict[str, Any]:
     """Counts for the overview. Conversations without messages are counted separately.
 
-    ``filters`` narrows the lists only: platforms by everything except the platform itself,
-    folders and tags by everything except folder and tag. The totals describe the whole
-    vault, and ``view_counts`` what is left of it when hidden conversations are left out.
+    ``filters`` narrows the lists only: platforms by everything except platform and category,
+    categories by everything except the category, folders and tags by everything except
+    folder and tag. The totals describe the whole vault, and ``view_counts`` what is left of
+    it when hidden conversations are left out.
     """
     filters = filters or ConversationFilter()
     flags = conn.execute(
@@ -680,7 +719,10 @@ def vault_stats(
         "starred_count": flags["starred"],
         "tombstone_count": flags["missing"],
         "view_counts": dict(views),
-        "provider_counts": _count_by(conn, "provider", replace(filters, provider=None)),
+        "provider_counts": _count_by(
+            conn, "provider", replace(filters, provider=None, category=None)
+        ),
+        "category_counts": _count_by(conn, "category", replace(filters, category=None)),
         "top_workspaces": _workspace_counts(conn, context, filters.workspace, workspaces),
         "tags": [
             dict(row)

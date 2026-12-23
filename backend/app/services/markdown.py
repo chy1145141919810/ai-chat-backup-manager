@@ -65,6 +65,7 @@ def export_markdown(conversation: dict[str, Any]) -> str:
             "provider",
             "external_id",
             "origin",
+            "category",
             "workspace",
             "model",
             "created_at",

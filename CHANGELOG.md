@@ -18,6 +18,8 @@ First public version.
 ### Use
 
 - Web interface with three panes, light and dark themes, stars, tags and filters.
+- Categories within each platform: chats, sessions of the coding tool, and projects. Codex threads
+  carry the name of their project, threads of Claude projects the title the coordinator gave them.
 - Thinking and tool calls are summed up in one line and can be hidden or expanded.
 - Empty and internal conversations (subagents, Codex approval reviews) stay in the vault but are
   hidden from the list by default.

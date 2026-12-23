@@ -24,6 +24,7 @@ UtcDatetime = Annotated[datetime, AfterValidator(_to_utc)]
 Role = Literal["system", "user", "assistant", "tool"]
 MessageKind = Literal["text", "thinking", "tool_call", "tool_result"]
 Origin = Literal["local", "web_export"]
+Category = Literal["chat", "code", "project"]
 
 
 def _digest(payload: Any) -> str:
@@ -74,6 +75,7 @@ class CanonicalMessage(_Canonical):
 class CanonicalConversation(_Canonical):
     external_id: str = Field(min_length=1, description="Stable within the provider")
     origin: Origin = "local"
+    category: Category = "code"
     title: str | None = None
     workspace: str | None = None
     model: str | None = None
@@ -94,11 +96,18 @@ class CanonicalConversation(_Canonical):
 
 
 class UnchangedConversation(_Canonical):
-    """Still present at the source, but not modified since the previous sync."""
+    """Still present at the source, but not modified since the previous sync.
+
+    The other fields are what the application keeps elsewhere and can change on its own.
+    They are given if they are known without reading the content; None means unknown.
+    """
 
     external_id: str = Field(min_length=1)
-    title: str | None = Field(
-        default=None, description="The present title, if it is known without reading the content"
+    title: str | None = None
+    category: Category | None = None
+    workspace: str | None = Field(default=None, description="Only a project, never a folder")
+    metadata: dict[str, Any] = Field(
+        default_factory=dict, description="Entries to replace; None removes one"
     )
 
 

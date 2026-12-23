@@ -156,6 +156,7 @@ def _conversation(external_id: str, exchanges: Iterable[Exchange]) -> CanonicalC
     return CanonicalConversation(
         external_id=external_id,
         origin="web_export",
+        category="chat",
         title=make_title(ordered[0].prompt),
         created_at=min(times, default=None),
         updated_at=max(times, default=None),

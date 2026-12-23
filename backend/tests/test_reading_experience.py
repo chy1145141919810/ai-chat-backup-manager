@@ -107,11 +107,14 @@ def test_archived_titles_are_corrected_once(tmp_path: Path) -> None:
     for name, (provider, origin, title, texts) in cases.items():
         add(conn, name, *texts, provider=provider, origin=origin, title=title)
     before = conn.execute("SELECT * FROM messages ORDER BY id").fetchall()
-    conn.execute("PRAGMA user_version = 3")
+    conn.executescript(
+        "DROP INDEX idx_conversations_category;"
+        "ALTER TABLE conversations DROP COLUMN category; PRAGMA user_version = 3;"
+    )
     conn.close()
 
     conn = connect(tmp_path / "store")
-    assert migrate(conn) == 5
+    assert migrate(conn) == 6
     titles = dict(conn.execute("SELECT external_id, title FROM conversations").fetchall())
     assert titles == {
         "marked": "Real question",

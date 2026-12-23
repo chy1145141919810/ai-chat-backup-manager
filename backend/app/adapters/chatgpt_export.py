@@ -51,10 +51,14 @@ def parse_conversation(record: dict[str, Any]) -> CanonicalConversation:
         "archived": record.get("is_archived") is True,
         # Edited or regenerated versions; only the branch shown in ChatGPT is archived.
         "other_branch_messages": len(others),
+        # A project ("snorlax") or a custom GPT.
+        "gizmo_id": optional_text(record.get("gizmo_id")),
+        "gizmo_type": optional_text(record.get("gizmo_type")),
     }
     return CanonicalConversation(
         external_id=external_id,
         origin="web_export",
+        category="project" if metadata["gizmo_id"] else "chat",
         title=make_title(record.get("title")),
         model=model,
         created_at=parse_time(record.get("create_time")),

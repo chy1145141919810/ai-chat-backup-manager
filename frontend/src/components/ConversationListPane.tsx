@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { listConversations, searchMessages } from '../api/client';
 import type { ConversationSummary, SearchHit } from '../api/types';
 import { toQuery, type Filters } from '../lib/filters';
-import { formatCount, formatTime, providerName, UNTITLED, workspaceName } from '../lib/format';
+import { formatCount, formatTime, kindName, UNTITLED, workspaceName } from '../lib/format';
 import { errorMessage, useDebounced } from '../lib/hooks';
 import { Snippet } from '../lib/snippet';
 import { Notice, ProviderDot, Skeleton, WebBadge } from './common';
@@ -132,7 +132,7 @@ function ConversationRow({ conversation }: { conversation: ConversationSummary }
       <span className="text-muted flex w-full items-center justify-between gap-2 text-xs">
         <span className="text-foreground flex items-center gap-1.5 font-medium">
           <ProviderDot provider={provider} />
-          {providerName(provider, conversation.origin)}
+          {kindName(conversation)}
           {conversation.origin === 'web_export' && <WebBadge />}
         </span>
         <span>{formatTime(conversation.updated_at ?? conversation.created_at)}</span>

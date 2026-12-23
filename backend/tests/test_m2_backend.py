@@ -109,12 +109,16 @@ def test_existing_messages_are_indexed_by_the_migration(tmp_path: Path) -> None:
     conn = open_database(path)
     conn.executescript(
         "DROP TRIGGER messages_cjk_insert; DROP TRIGGER messages_cjk_update;"
-        "DROP TABLE messages_cjk_fts; DROP INDEX idx_messages_recent; PRAGMA user_version = 2;"
+        "DROP TABLE messages_cjk_fts; DROP INDEX idx_messages_recent;"
     )
     store(conn, "a", "迁移之前的消息", "english only")
+    conn.executescript(
+        "DROP INDEX idx_conversations_category;"
+        "ALTER TABLE conversations DROP COLUMN category; PRAGMA user_version = 2;"
+    )
     conn.close()
     conn = connect(path)
-    assert migrate(conn) == 5
+    assert migrate(conn) == 6
     assert hits(conn, "迁移") == ["迁移之前的消息"]
     store(conn, "a", "迁移之后改写")
     assert hits(conn, "之前") == []
@@ -163,6 +167,7 @@ def test_stats_of_an_empty_vault(client: TestClient, tmp_path: Path) -> None:
         "tombstone_count": 0,
         "view_counts": {"all": 0, "starred": 0, "source_missing": 0},
         "provider_counts": [],
+        "category_counts": [],
         "top_workspaces": [],
         "tags": [],
         "last_sync_at": None,

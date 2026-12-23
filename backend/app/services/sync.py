@@ -169,7 +169,7 @@ def _consume(
     with transaction(conn):
         for event in present:
             repository.confirm_present(conn, provider, event.external_id)
-            if event.title and repository.rename(conn, provider, event.external_id, event.title):
+            if repository.refresh(conn, provider, event):
                 outcomes[event.external_id] = "updated"
     counts.warnings = max(counts.warnings, len(warnings))
     return unknown

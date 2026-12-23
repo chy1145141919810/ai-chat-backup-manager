@@ -4,6 +4,7 @@ export type ProviderId = 'claude' | 'chatgpt' | 'gemini' | 'mock';
 export type Role = 'system' | 'user' | 'assistant' | 'tool';
 export type MessageKind = 'text' | 'thinking' | 'tool_call' | 'tool_result';
 export type Origin = 'local' | 'web_export';
+export type Category = 'chat' | 'code' | 'project';
 export type SyncStatus = 'running' | 'success' | 'partial' | 'failed' | 'skipped';
 export type ExportFormat = 'markdown' | 'json';
 
@@ -18,6 +19,12 @@ export interface Health {
 
 export interface ProviderCount {
   provider: ProviderId;
+  total: number;
+  non_empty: number;
+}
+
+export interface CategoryCount {
+  category: Category;
   total: number;
   non_empty: number;
 }
@@ -50,6 +57,7 @@ export interface Stats {
   /** Like the totals, without the conversations that `hide_empty` and `hide_internal` hide. */
   view_counts: ViewCounts;
   provider_counts: ProviderCount[];
+  category_counts: CategoryCount[];
   top_workspaces: WorkspaceCount[];
   tags: TagCount[];
   last_sync_at: Timestamp | null;
@@ -86,6 +94,7 @@ export interface ConversationSummary {
   provider: ProviderId;
   external_id: string;
   origin: Origin;
+  category: Category;
   title: string | null;
   workspace: string | null;
   model: string | null;
@@ -116,6 +125,7 @@ export interface ConversationPage {
 /** Filters shared by GET /conversations, GET /search and GET /stats. */
 export interface ConversationFilters {
   provider?: ProviderId;
+  category?: Category;
   workspace?: string;
   tag?: string;
   starred?: boolean;

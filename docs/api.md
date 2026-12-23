@@ -7,8 +7,8 @@ from the internet, and they could read the vault.
 | Method and path | Purpose |
 | --- | --- |
 | `GET /health` | Health check |
-| `GET /stats` | Counts per platform, workspace and tag, and the latest sync runs. Accepts the filters of `/conversations`: platforms are counted within all other filters, workspaces and tags within everything except workspace and tag. The totals always describe the whole vault |
-| `GET /conversations` | List with filters and paging; `hide_empty=true` hides empty conversations, `hide_internal=true` those an application started by itself (subagents, Codex approval reviews), unless they are starred |
+| `GET /stats` | Counts per platform, workspace and tag, and the latest sync runs. Accepts the filters of `/conversations`: platforms are counted within all other filters except `category`, categories within all other filters, workspaces and tags within everything except workspace and tag. The totals always describe the whole vault |
+| `GET /conversations` | List with filters and paging; `category` is `chat`, `code` or `project`, `hide_empty=true` hides empty conversations, `hide_internal=true` those an application started by itself (subagents, Codex approval reviews), unless they are starred |
 | `GET /conversations/{id}` | One conversation with its messages |
 | `PATCH /conversations/{id}` | Change the star and the tags |
 | `GET /search?q=` | Full-text search with the same filters; `include_tools=false` leaves out tool output |

@@ -29,6 +29,7 @@ def parse_conversation(record: dict[str, Any]) -> CanonicalConversation:
     return CanonicalConversation(
         external_id=external_id,
         origin="web_export",
+        category="chat",
         title=make_title(record.get("name")),
         model=optional_text(record.get("model")),
         created_at=parse_time(record.get("created_at")),

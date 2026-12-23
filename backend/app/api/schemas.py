@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-from app.adapters.base import MessageKind, Origin, Role
+from app.adapters.base import Category, MessageKind, Origin, Role
 from app.config import DetectedPath, SourceConfig
 
 TagName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
@@ -45,6 +45,12 @@ class ProviderCount(BaseModel):
     non_empty: int
 
 
+class CategoryCount(BaseModel):
+    category: Category
+    total: int
+    non_empty: int
+
+
 class WorkspaceCount(BaseModel):
     workspace: str
     total: int
@@ -71,6 +77,7 @@ class Stats(BaseModel):
     tombstone_count: int = Field(description="Conversations whose source has disappeared")
     view_counts: ViewCounts = Field(description="Like the totals, without hidden conversations")
     provider_counts: list[ProviderCount]
+    category_counts: list[CategoryCount]
     top_workspaces: list[WorkspaceCount]
     tags: list[TagCount]
     last_sync_at: datetime | None
@@ -106,6 +113,7 @@ class ConversationSummary(BaseModel):
     provider: str
     external_id: str
     origin: Origin
+    category: Category
     title: str | None
     workspace: str | None
     model: str | None

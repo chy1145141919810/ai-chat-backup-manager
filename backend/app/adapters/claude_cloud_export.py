@@ -6,13 +6,14 @@ branch off from single messages. Both become conversations with the project as w
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
 from app.adapters.base import CanonicalAttachment, CanonicalConversation, Role, ScanWarning
-from app.adapters.exports import ExportFile
+from app.adapters.exports import ExportError, ExportFile
 from app.adapters.local_files import (
     MessageLog,
     as_dict,
@@ -28,6 +29,7 @@ from app.titles import prompt_title
 _ROOT = "claude_code_cloud"
 _CHANNELS = f"{_ROOT}/channels/channels.json"
 _MESSAGES = f"{_ROOT}/channels/messages.json"
+_TRANSCRIPTS = f"{_ROOT}/channel_session_transcripts.json"
 _UNKNOWN_PROJECT = "未命名项目"
 
 
@@ -60,18 +62,48 @@ def parse_cloud_export(path: Path) -> Iterator[CanonicalConversation | ScanWarni
                 channels[channel_id].append(message)
             else:
                 unusable += 1
+        titles: dict[str, str] = {}
+        transcripts = files[1].removesuffix(_MESSAGES) + _TRANSCRIPTS
+        if transcripts in export.names():
+            # Read last: it is by far the largest file, and the import works without it.
+            try:
+                for message_id, title in _thread_titles(export, transcripts):
+                    titles[message_id] = title
+            except ExportError as exc:
+                yield ScanWarning(message=f"部分讨论串标题无法读取：{exc}")
     if unusable:
         yield ScanWarning(message=f"{unusable} 条项目消息缺少编号，已跳过")
     for channel_id, messages in channels.items():
         try:
-            yield from _conversations(channel_id, projects.get(channel_id, {}), messages)
+            yield from _conversations(channel_id, projects.get(channel_id, {}), messages, titles)
         except (ValueError, TypeError, AttributeError) as exc:
             # The exception text may quote the conversation.
             yield ScanWarning(message=f"一个项目无法完整读取（{type(exc).__name__}）")
 
 
+def _thread_titles(export: ExportFile, name: str) -> Iterator[tuple[str, str]]:
+    """The titles that coordinators gave to threads, by the message a thread belongs to."""
+    for record in export.records(name, key=_ROOT):
+        for block in map(as_dict, as_list(as_dict(record).get("content"))):
+            if block.get("type") != "tool_use" or block.get("name") != "start_thread":
+                continue
+            call = block.get("input")
+            if isinstance(call, str):
+                try:
+                    call = json.loads(call)
+                except (ValueError, RecursionError):
+                    continue
+            message_id = optional_text(as_dict(call).get("message_id"))
+            title = make_title(as_dict(call).get("title"))
+            if message_id and title:
+                yield message_id, title
+
+
 def _conversations(
-    channel_id: str, channel: dict[str, Any], messages: list[dict[str, Any]]
+    channel_id: str,
+    channel: dict[str, Any],
+    messages: list[dict[str, Any]],
+    titles: dict[str, str],
 ) -> Iterator[CanonicalConversation]:
     content = as_dict(channel.get("content"))
     project = make_title(content.get("name"))
@@ -108,7 +140,10 @@ def _conversations(
         root = roots.get(root_id)
         yield _conversation(
             f"cloud:{channel_id}:thread:{root_id}",
-            (prompt_title(_text(root)) if root else None) or project or _UNKNOWN_PROJECT,
+            titles.get(root_id)
+            or (prompt_title(_text(root)) if root else None)
+            or project
+            or _UNKNOWN_PROJECT,
             project,
             metadata,
             [root, *answers] if root else answers,
@@ -140,6 +175,7 @@ def _conversation(
     return CanonicalConversation(
         external_id=external_id,
         origin="web_export",
+        category="project",
         title=title,
         workspace=workspace,
         created_at=min(times, default=None),

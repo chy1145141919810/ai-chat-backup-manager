@@ -284,18 +284,18 @@ def scan_conversation(
     files: Sequence[Path],
     since: datetime | None,
     parse: Callable[[], CanonicalConversation],
-    title: str | None = None,
+    known: dict[str, Any] | None = None,
 ) -> ScanEvent:
     """Parse one conversation, or skip it when none of its files changed since ``since``.
 
-    ``title`` is passed on if it is skipped, because applications keep titles elsewhere.
+    ``known`` holds further fields of ``UnchangedConversation`` in case it is skipped.
     A failure is confined to this conversation and reported as a warning.
     """
     try:
         if since is not None:
             newest = max(file.stat().st_mtime for file in files)
             if datetime.fromtimestamp(newest, UTC) <= since:
-                return UnchangedConversation(external_id=external_id, title=title)
+                return UnchangedConversation(external_id=external_id, **(known or {}))
         return parse()
     except Exception as exc:
         # The exception text may quote the conversation, so only its type is reported.

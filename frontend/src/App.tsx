@@ -87,10 +87,10 @@ export default function App() {
     error: statsError,
     loading: statsLoading,
   } = useAsync(loadStats, version + edits);
-  /** Set until it is known whether the workspace and the tag exist on the new platform. */
-  const [platformChanged, setPlatformChanged] = useState(false);
-  if (platformChanged && stats && !statsLoading) {
-    setPlatformChanged(false);
+  /** Set until it is known whether the workspace and the tag exist in the new source. */
+  const [sourceChanged, setSourceChanged] = useState(false);
+  if (sourceChanged && stats && !statsLoading) {
+    setSourceChanged(false);
     const { workspace, tag } = filters;
     const noWorkspace =
       workspace && !stats.top_workspaces.some((count) => count.workspace === workspace);
@@ -121,7 +121,7 @@ export default function App() {
   };
   const change = useCallback((update: Partial<Filters>) => {
     setFilters((current) => ({ ...current, ...update }));
-    if ('provider' in update) setPlatformChanged(true);
+    if ('provider' in update || 'category' in update) setSourceChanged(true);
   }, []);
   const onEdited = useCallback((conversation: ConversationDetail) => {
     setEdited((current) => new Map(current).set(conversation.id, conversation));

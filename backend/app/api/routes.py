@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app import __version__
 from app.adapters import AdapterRegistry
+from app.adapters.base import Category
 from app.adapters.exports import ExportError
 from app.api import schemas
 from app.api.uploads import receive_upload
@@ -48,9 +49,10 @@ def get_filters(
     source_missing: bool | None = None,
     hide_empty: bool = False,
     hide_internal: bool = False,
+    category: Category | None = None,
 ) -> repository.ConversationFilter:
     return repository.ConversationFilter(
-        provider, workspace, tag, starred, source_missing, hide_empty, hide_internal
+        provider, workspace, tag, starred, source_missing, hide_empty, hide_internal, category
     )
 
 

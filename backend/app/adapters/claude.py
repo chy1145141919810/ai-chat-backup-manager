@@ -37,6 +37,7 @@ from app.adapters.local_files import (
 )
 from app.security import is_sensitive_path
 from app.titles import fallback_title, prompt_title
+from app.workspaces import is_scratch_folder
 
 _UUID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
 _MAX_TITLE_BYTES = 64 * 1024
@@ -70,7 +71,7 @@ class ClaudeAdapter(BaseProviderAdapter):
                     [file, title_file] if title_file else [file],
                     since,
                     lambda f=file, p=project, i=external_id: _parse(f, p, i),
-                    title=_read_title(title_file),
+                    known={"title": _read_title(title_file)},
                 )
 
     def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation | ScanWarning]:
@@ -200,13 +201,17 @@ def _parse(file: Path, project: str, external_id: str | None) -> CanonicalConver
                     spare_title = spare_title or fallback_title(text)
                 log.add(block_id, "user", text, created_at=at, metadata=metadata)
 
+    workspace = workspace or clean_text(project)
     details = {"git_branch": branch, "skipped_lines": stats.bad_lines}
+    if is_scratch_folder(workspace):
+        details["scratch_cwd"] = workspace
+        workspace = None
     if external_id and ":" in external_id:
         details["parent_session_id"] = external_id.split(":")[0]
     return CanonicalConversation(
         external_id=external_id or session or file.stem,
         title=_read_title(_title_file(file)) or custom_title or title or spare_title,
-        workspace=workspace or clean_text(project),
+        workspace=workspace,
         model=model,
         source_path=clean_text(str(file)),
         created_at=first_time,

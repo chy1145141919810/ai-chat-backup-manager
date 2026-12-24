@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
-
-export const errorMessage = (error: unknown) =>
-  error instanceof Error ? error.message : '未知错误';
+import { errorMessage } from './i18n';
 
 export function useDebounced<T>(value: T, delay: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -16,7 +14,7 @@ interface AsyncState<T> {
   load: unknown;
   version: number;
   data?: T;
-  error?: string;
+  error?: unknown;
 }
 
 /**
@@ -32,13 +30,14 @@ export function useAsync<T>(load: (signal: AbortSignal) => Promise<T>, version =
         if (!controller.signal.aborted) setState({ load, version, data });
       },
       (error: unknown) => {
-        if (!controller.signal.aborted) setState({ load, version, error: errorMessage(error) });
+        if (!controller.signal.aborted) setState({ load, version, error });
       },
     );
     return () => controller.abort();
   }, [load, version]);
   const loading = state?.load !== load || state.version !== version;
-  return { data: state?.data, error: loading ? undefined : state.error, loading };
+  const error = loading || state.error === undefined ? undefined : errorMessage(state.error);
+  return { data: state?.data, error, loading };
 }
 
 /** For browsers that refuse the clipboard API. Returns whether the text was copied. */

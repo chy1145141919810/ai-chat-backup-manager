@@ -2,49 +2,47 @@ import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { importWebExport } from '../api/client';
 import type { ImportProvider, ImportResponse } from '../api/types';
 import { formatCount, formatSize, PROVIDERS } from '../lib/format';
-import { errorMessage } from '../lib/hooks';
+import { errorMessage, InterfaceError, useMessages } from '../lib/i18n';
 import { Modal, ProviderDot } from './common';
 
 /** The limit of POST /import/web. Checking here avoids uploading for nothing. */
 const MAX_BYTES = 512 * 1024 * 1024;
 
-const CHOICES: [ImportProvider, string][] = [
-  ['auto', '自动识别'],
+const PLATFORMS: [ImportProvider, string][] = [
   ['chatgpt', 'ChatGPT'],
   ['claude', 'Claude'],
   ['gemini', 'Gemini (Google Takeout)'],
 ];
 
 type State =
-  | { step: 'choose'; error?: string }
+  | { step: 'choose'; error?: unknown }
   | { step: 'importing' }
   | { step: 'done'; result: ImportResponse };
 
 function Guide() {
+  const { import: t } = useMessages();
   return (
     <details className="fold">
       <summary className="text-muted px-2.5 py-1.5 font-medium">
-        如何从 ChatGPT / Claude / Gemini 导出数据
+        {t.guide}
       </summary>
       <dl className="border-border space-y-2.5 border-t p-3 leading-relaxed">
         <div>
           <dt className="font-medium">ChatGPT</dt>
           <dd className="text-muted">
-            设置 → 数据管理 → 导出数据。收到邮件后下载 .zip，直接拖到这里，不需要解压。
+            {t.chatgptGuide}
           </dd>
         </div>
         <div>
           <dt className="font-medium">Claude</dt>
           <dd className="text-muted">
-            设置 → 隐私 → 导出数据。如果先下载到 manifest-*.json 清单，请打开其中的链接，再分别导入
-            conversations-*.zip（常规聊天）和 claude_code_cloud-*.zip（项目协调者与讨论串）。
+            {t.claudeGuide}
           </dd>
         </div>
         <div>
           <dt className="font-medium">Gemini</dt>
           <dd className="text-muted">
-            打开 takeout.google.com，取消全选，只勾选“我的活动”，在其中只选 Gemini
-            应用；格式建议选 JSON，文件类型选 .zip。
+            {t.geminiGuide}
           </dd>
         </div>
       </dl>
@@ -53,16 +51,17 @@ function Guide() {
 }
 
 function Result({ result }: { result: ImportResponse }) {
+  const { import: t } = useMessages();
   const counts = [
-    ['新增', result.created],
-    ['更新', result.updated],
-    ['重复，已跳过', result.unchanged],
+    [t.created, result.created],
+    [t.updated, result.updated],
+    [t.unchanged, result.unchanged],
   ] as const;
   return (
     <div role="status" className="space-y-3">
       <p className="flex items-center gap-2 font-medium">
         <ProviderDot provider={result.provider} />
-        {PROVIDERS[result.provider].webLabel}：共 {formatCount(result.seen)} 条对话
+        {t.found(PROVIDERS[result.provider].webLabel, result.seen)}
       </p>
       <dl className="grid grid-cols-3 gap-2 text-center">
         {counts.map(([label, count]) => (
@@ -74,7 +73,7 @@ function Result({ result }: { result: ImportResponse }) {
       </dl>
       {result.warnings > 0 && (
         <div className="text-xs">
-          <p className="text-warning-text font-medium">{formatCount(result.warnings)} 条告警</p>
+          <p className="text-warning-text font-medium">{t.warnings(result.warnings)}</p>
           <p className="text-muted max-h-32 overflow-y-auto wrap-anywhere whitespace-pre-wrap">
             {result.detail}
           </p>
@@ -91,6 +90,7 @@ export function WebImportModal({
   onClose: () => void;
   onImported: () => void;
 }) {
+  const { import: t, close } = useMessages();
   const [file, setFile] = useState<File>();
   const [provider, setProvider] = useState<ImportProvider>('auto');
   const [state, setState] = useState<State>({ step: 'choose' });
@@ -112,9 +112,9 @@ export function WebImportModal({
   const choose = (chosen: File | undefined) => {
     if (!chosen) return;
     const error = !/\.(zip|json|html?)$/i.test(chosen.name)
-      ? '只支持 .zip、.json 和 .html 文件'
+      ? new InterfaceError((all) => all.import.wrongType)
       : chosen.size > MAX_BYTES
-        ? '文件超过 512 MB，请改用命令行 ai-chat-backup import 导入'
+        ? new InterfaceError((all) => all.import.tooLarge)
         : undefined;
     setFile(error ? undefined : chosen);
     setState({ step: 'choose', error });
@@ -132,14 +132,14 @@ export function WebImportModal({
       setState({ step: 'done', result });
       onImported();
     } catch (error) {
-      setState({ step: 'choose', error: errorMessage(error) });
+      setState({ step: 'choose', error });
     }
   };
 
   return (
     <Modal
-      title="导入网页导出"
-      subtitle="导入 ChatGPT、Claude、Gemini 网页端的官方导出包，重复导入不会产生重复对话"
+      title={t.title}
+      subtitle={t.subtitle}
       onClose={onClose}
     >
       <div
@@ -161,10 +161,10 @@ export function WebImportModal({
               }`}
             >
               <span className="font-medium wrap-anywhere">
-                {file ? file.name : '把导出文件拖到这里，或点击选择'}
+                {file ? file.name : t.drop}
               </span>
               <span className="text-muted text-xs">
-                {file ? formatSize(file.size) : '.zip、.json 或 .html，最大 512 MB'}
+                {file ? formatSize(file.size) : t.fileTypes}
               </span>
             </button>
             <input
@@ -172,21 +172,22 @@ export function WebImportModal({
               type="file"
               hidden
               accept=".zip,.json,.html,.htm"
-              aria-label="导出文件"
+              aria-label={t.file}
               onChange={(event) => {
                 choose(event.target.files?.[0]);
                 event.target.value = '';
               }}
             />
             <label className="flex items-center gap-2 text-xs">
-              平台
+              {t.platform}
               <select
                 className="field w-auto"
                 value={provider}
                 disabled={importing}
                 onChange={(event) => setProvider(event.target.value as ImportProvider)}
               >
-                {CHOICES.map(([value, label]) => (
+                <option value="auto">{t.auto}</option>
+                {PLATFORMS.map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
@@ -198,11 +199,11 @@ export function WebImportModal({
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="alert" className="text-error min-w-0 flex-1 text-xs wrap-anywhere">
-            {state.step === 'choose' && state.error}
+            {state.step === 'choose' && state.error !== undefined && errorMessage(state.error)}
           </p>
           <div className="flex gap-2">
             <button type="button" className="btn" onClick={onClose}>
-              {state.step === 'done' ? '完成' : '关闭'}
+              {state.step === 'done' ? t.done : close}
             </button>
             {state.step === 'done' ? (
               <button
@@ -213,7 +214,7 @@ export function WebImportModal({
                   setState({ step: 'choose' });
                 }}
               >
-                继续导入
+                {t.again}
               </button>
             ) : (
               <button
@@ -222,7 +223,7 @@ export function WebImportModal({
                 disabled={!file || importing}
                 onClick={() => void start()}
               >
-                {importing ? '正在导入…' : '开始导入'}
+                {importing ? t.importing : t.start}
               </button>
             )}
           </div>

@@ -14,7 +14,7 @@
 
 ## 开发环境
 
-安装步骤见 [README](README.zh-CN.md#快速开始)。后端开发还需要在
+安装步骤见 [README](README.zh-CN.md#从源码开发)。后端开发还需要在
 `backend/` 下运行 `pip install -e ".[dev]"`。开发前端时，保持后端运行，另开一个终端在 `frontend/` 下执行
 `npm run dev`，然后打开 <http://127.0.0.1:5173>。
 
@@ -22,8 +22,8 @@
 
 ```bash
 cd backend
-ruff check .
-ruff format --check .
+ruff check . ../scripts --config pyproject.toml
+ruff format --check . ../scripts --config pyproject.toml
 pytest
 
 cd ../frontend
@@ -39,6 +39,7 @@ npm run build
   已经发布的脚本不要再修改。
 - **修改 API 模型时同步更新** `frontend/src/api/types.ts`，`backend/tests/test_contract.py`
   会检查两边的字段名是否一致。
+- **界面文案有中英文两份**，都在 `frontend/src/lib/messages.ts`，漏翻会导致构建失败。
 
 ## 新增或完善 Adapter
 

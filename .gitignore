@@ -23,6 +23,8 @@ build/
 # Node
 node_modules/
 dist/
+# Copy of the interface that scripts/build_wheel.py packs
+backend/app/static/
 *.tsbuildinfo
 
 # Editors and operating systems

@@ -1,4 +1,5 @@
 import type { Category, Origin, ProviderId, Timestamp } from '../api/types';
+import { messages } from './i18n';
 
 interface ProviderStyle {
   short: string;
@@ -36,16 +37,20 @@ export const PROVIDERS: Record<ProviderId, ProviderStyle> = {
 
 export const CATEGORIES: Category[] = ['chat', 'code', 'project'];
 
-const CATEGORY_NAMES: Record<ProviderId, Record<Category, string>> = {
-  claude: { chat: 'Claude 聊天', code: 'Claude Code', project: 'Claude 项目' },
-  chatgpt: { chat: 'ChatGPT 聊天', code: 'Codex', project: 'Codex 项目' },
-  gemini: { chat: 'Gemini 聊天', code: 'Antigravity', project: 'Antigravity 项目' },
-  mock: { chat: 'Mock 聊天', code: 'Mock', project: 'Mock 项目' },
+/** The product that the conversations of a category come from. */
+const PRODUCTS: Record<ProviderId, Record<Category, string>> = {
+  claude: { chat: 'Claude', code: 'Claude Code', project: 'Claude' },
+  chatgpt: { chat: 'ChatGPT', code: 'Codex', project: 'Codex' },
+  gemini: { chat: 'Gemini', code: 'Antigravity', project: 'Antigravity' },
+  mock: { chat: 'Mock', code: 'Mock', project: 'Mock' },
 };
 
-/** The name of a category in the filters. */
-export const categoryName = (provider: ProviderId, category: Category) =>
-  CATEGORY_NAMES[provider][category];
+/** The name of a category in the filters, for example "Claude Projects". */
+export function categoryName(provider: ProviderId, category: Category): string {
+  const t = messages();
+  const product = PRODUCTS[provider][category];
+  return { chat: t.chatsOf(product), code: product, project: t.projectsOf(product) }[category];
+}
 
 interface Source {
   provider: ProviderId;
@@ -53,20 +58,22 @@ interface Source {
   category: Category;
 }
 
-/** What kind of conversation it is, for example "Claude 项目". */
-export const kindName = ({ provider, origin, category }: Source) =>
+/** What kind of conversation it is, for example "Claude Project". */
+export function kindName({ provider, origin, category }: Source): string {
+  const t = messages();
   // Projects on the website are not those of the coding tool.
-  origin === 'web_export' && category === 'project'
-    ? `${PROVIDERS[provider].webLabel} 项目`
-    : categoryName(provider, category);
+  const product =
+    origin === 'web_export' && category === 'project'
+      ? PROVIDERS[provider].webLabel
+      : PRODUCTS[provider][category];
+  return { chat: t.chatOf(product), code: product, project: t.projectOf(product) }[category];
+}
 
 /** Who answers: the chat of the website or the coding tool of the same company. */
 export const assistantName = ({ provider, origin }: Source) =>
-  origin === 'web_export' ? PROVIDERS[provider].webLabel : categoryName(provider, 'code');
+  origin === 'web_export' ? PROVIDERS[provider].webLabel : PRODUCTS[provider].code;
 
-export const UNTITLED = '未命名对话';
-
-export const formatCount = (value: number) => value.toLocaleString('zh-CN');
+export const formatCount = (value: number) => value.toLocaleString('en-US');
 
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -74,18 +81,19 @@ export function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export const formatFullTime = (value: Timestamp) => new Date(value).toLocaleString('zh-CN');
+export const formatFullTime = (value: Timestamp) => new Date(value).toLocaleString(messages().locale);
 
-/** 今天 12:40 / 昨天 18:12 / 3月5日 / 2025-03-05 */
+/** Today 5:40 PM / Yesterday 6:12 PM / Mar 5 / 2025-03-05, or 今天 17:40 / 昨天 18:12 / 3月5日 */
 export function formatTime(value: Timestamp | null): string {
   if (!value) return '';
+  const t = messages();
   const date = new Date(value);
   const now = new Date();
   const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  const clock = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
-  if (date.getTime() >= midnight) return `今天 ${clock}`;
-  if (date.getTime() >= midnight - 86_400_000) return `昨天 ${clock}`;
-  if (date.getFullYear() === now.getFullYear()) return `${date.getMonth() + 1}月${date.getDate()}日`;
+  const clock = date.toLocaleTimeString(t.locale, { hour: 'numeric', minute: '2-digit' });
+  if (date.getTime() >= midnight) return t.today(clock);
+  if (date.getTime() >= midnight - 86_400_000) return t.yesterday(clock);
+  if (date.getFullYear() === now.getFullYear()) return t.dayOfYear(date);
   return date.toLocaleDateString('sv-SE');
 }
 

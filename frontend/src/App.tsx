@@ -9,20 +9,13 @@ import { TopGlobalBar } from './components/TopGlobalBar';
 import { WebImportModal } from './components/WebImportModal';
 import { activeFilters, INITIAL_FILTERS, toQuery, type Filters } from './lib/filters';
 import { PROVIDERS } from './lib/format';
-import { errorMessage, useAsync } from './lib/hooks';
+import { useAsync } from './lib/hooks';
+import { errorMessage, useMessages } from './lib/i18n';
 
 interface Selection {
   id: number;
   messageId?: number;
 }
-
-const STATUS_LABELS: Record<SyncRun['status'], string> = {
-  running: '进行中',
-  success: '完成',
-  partial: '部分完成',
-  failed: '失败',
-  skipped: '已跳过',
-};
 
 function selectionFromUrl(): Selection | undefined {
   const match = /^\/conversations\/(\d+)$/.exec(window.location.pathname);
@@ -35,31 +28,34 @@ function SyncReport({
   onClose,
 }: {
   runs: SyncRun[];
-  error: string | undefined;
+  error: unknown;
   onClose: () => void;
 }) {
+  const t = useMessages();
   return (
     <div
       role="status"
       className="border-border bg-card flex items-start justify-between gap-3 border-b px-4 py-2.5 text-xs"
     >
       <div className="max-h-40 min-w-0 flex-1 space-y-1 overflow-y-auto">
-        {error && <p className="text-error">同步失败：{error}</p>}
+        {error !== undefined && (
+          <p className="text-error">{t.report.failed(errorMessage(error))}</p>
+        )}
         {runs.map((run) => (
           <div key={run.id}>
             <span className="font-medium">{PROVIDERS[run.provider].label}</span>{' '}
             <span className={run.status === 'success' ? 'text-success' : 'text-warning-text'}>
-              {STATUS_LABELS[run.status]}
+              {t.report.status[run.status]}
             </span>
-            {`：新增 ${run.created} · 更新 ${run.updated} · 未变 ${run.unchanged}`}
-            {run.marked_missing > 0 && ` · 新发现源端已删 ${run.marked_missing}`}
+            {t.report.counts(run.created, run.updated, run.unchanged)}
+            {run.marked_missing > 0 && t.report.missing(run.marked_missing)}
             {run.detail && (
               <p className="text-muted wrap-anywhere whitespace-pre-wrap">{run.detail}</p>
             )}
           </div>
         ))}
       </div>
-      <button type="button" className="btn" onClick={onClose} aria-label="关闭同步结果">
+      <button type="button" className="btn" onClick={onClose} aria-label={t.report.close}>
         ✕
       </button>
     </div>
@@ -67,13 +63,14 @@ function SyncReport({
 }
 
 export default function App() {
+  useMessages(); // everything below follows the language, also what is not a component
   const [filters, setFilters] = useState<Filters>(INITIAL_FILTERS);
   const [selection, setSelection] = useState(selectionFromUrl);
   const [firstId, setFirstId] = useState<number>();
   const [edited, setEdited] = useState<ReadonlyMap<number, ConversationSummary>>(new Map());
   const [dialog, setDialog] = useState<'settings' | 'import' | 'filters'>();
   const [syncing, setSyncing] = useState(false);
-  const [report, setReport] = useState<{ runs: SyncRun[]; error?: string }>();
+  const [report, setReport] = useState<{ runs: SyncRun[]; error?: unknown }>();
   /** Raised after a sync, which can change everything. */
   const [version, setVersion] = useState(0);
   /** Raised after an edit, which only changes the counts. */
@@ -143,7 +140,7 @@ export default function App() {
       setReport({ runs });
       reload();
     } catch (error) {
-      setReport({ runs: [], error: errorMessage(error) });
+      setReport({ runs: [], error });
     } finally {
       setSyncing(false);
     }

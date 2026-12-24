@@ -1,10 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
 import { createContext } from '../api/client';
-import { formatCount } from '../lib/format';
 import { useAsync, useCopy } from '../lib/hooks';
+import { useMessages } from '../lib/i18n';
 import { Modal } from './common';
 
 export function ContinueContextModal({ id, onClose }: { id: number; onClose: () => void }) {
+  const { context, ...t } = useMessages();
   const [sanitize, setSanitize] = useState(true);
   const [includeTools, setIncludeTools] = useState(false);
   const [lastN, setLastN] = useState('');
@@ -31,8 +32,8 @@ export function ContinueContextModal({ id, onClose }: { id: number; onClose: () 
 
   return (
     <Modal
-      title="一键跨平台续聊打包器"
-      subtitle="生成上下文 Markdown，粘贴到任意 AI 工具继续对话"
+      title={context.title}
+      subtitle={context.subtitle}
       onClose={onClose}
     >
       <div className="space-y-3 p-4">
@@ -43,7 +44,7 @@ export function ContinueContextModal({ id, onClose }: { id: number; onClose: () 
               checked={sanitize}
               onChange={(event) => setSanitize(event.target.checked)}
             />
-            自动脱敏（隐藏路径与密钥）
+            {context.sanitize}
           </label>
           <label className="flex items-center gap-1.5">
             <input
@@ -51,18 +52,18 @@ export function ContinueContextModal({ id, onClose }: { id: number; onClose: () 
               checked={includeTools}
               onChange={(event) => setIncludeTools(event.target.checked)}
             />
-            包含工具调用
+            {context.includeTools}
           </label>
           <label className="flex items-center gap-1.5">
-            消息范围
+            {context.range}
             <select
               className="field w-auto"
               value={lastN}
               onChange={(event) => setLastN(event.target.value)}
             >
-              <option value="">全部</option>
-              <option value="10">最近 10 条</option>
-              <option value="20">最近 20 条</option>
+              <option value="">{context.all}</option>
+              <option value="10">{context.last(10)}</option>
+              <option value="20">{context.last(20)}</option>
             </select>
           </label>
         </div>
@@ -70,32 +71,31 @@ export function ContinueContextModal({ id, onClose }: { id: number; onClose: () 
           ref={preview}
           readOnly
           rows={14}
-          aria-label="续聊内容预览"
+          aria-label={context.preview}
           aria-busy={loading}
           className={`field font-mono ${loading ? 'opacity-60' : ''}`}
           value={error ? '' : (data?.markdown ?? '')}
         />
         {!sanitize && (
-          <p className="text-warning-text text-xs">未脱敏：内容可能包含本机路径和密钥。</p>
+          <p className="text-warning-text text-xs">{context.notSanitized}</p>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p role="status" className="text-muted text-xs">
             {error ? (
               <span className="text-error">{error}</span>
             ) : copyFailed ? (
-              <span className="text-error">浏览器不允许自动复制，已选中内容，请按 Ctrl+C</span>
+              <span className="text-error">{context.copyRefused}</span>
             ) : copied ? (
-              <span className="text-success">✓ 已复制到剪贴板</span>
+              <span className="text-success">{context.copied}</span>
             ) : loading ? (
-              '正在生成…'
+              context.creating
             ) : (
-              data &&
-              `${formatCount(data.message_count)} 条消息 · ${formatCount(data.markdown.length)} 字符`
+              data && context.size(data.message_count, data.markdown.length)
             )}
           </p>
           <div className="flex gap-2">
             <button type="button" className="btn" onClick={onClose}>
-              关闭
+              {t.close}
             </button>
             <button
               type="button"
@@ -103,7 +103,7 @@ export function ContinueContextModal({ id, onClose }: { id: number; onClose: () 
               disabled={loading || Boolean(error)}
               onClick={() => void copyPreview()}
             >
-              复制到剪贴板
+              {context.copy}
             </button>
           </div>
         </div>

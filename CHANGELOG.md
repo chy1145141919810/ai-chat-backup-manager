@@ -22,7 +22,10 @@ First public version.
 
 ### Use
 
+- Installs without Node.js: the wheel of a release contains the web interface. `serve --open` shows
+  it in the browser.
 - Web interface with three panes, light and dark themes, stars, tags and filters.
+- The interface is available in English and Chinese. It follows the browser until you switch it.
 - Categories within each platform: chats, sessions of the coding tool, and projects. Codex threads
   carry the name of their project, threads of Claude projects the title the coordinator gave them.
   Local sessions that only worked for a Claude project are hidden by default.
@@ -49,4 +52,3 @@ First public version.
 - Files and images are not copied, only their names and sizes.
 - The Claude and Gemini (Google Takeout) importers have been checked with real exports, the ChatGPT
   importer only with synthetic ones.
-- The interface is only available in Chinese.

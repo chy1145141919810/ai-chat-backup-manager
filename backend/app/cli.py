@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
+import socket
+import sys
+import threading
+import webbrowser
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any
@@ -15,6 +20,7 @@ from app.adapters.exports import ExportError
 from app.config import ConfigError, ConfigStore
 from app.db import open_database, schema_version
 from app.db.connection import SchemaError
+from app.frontend import default_dist
 from app.security import redact_text
 from app.services import maintenance, schedule
 from app.services.importer import AUTO, WEB_PROVIDERS, import_web_export
@@ -25,6 +31,20 @@ from app.services.sync import effective_paths, sync_providers
 _COUNTS = ("seen", "created", "updated", "unchanged", "marked_missing", "warnings")
 
 cli = typer.Typer(no_args_is_help=True, help="Local-first vault for AI chat history.")
+
+
+class _Server(uvicorn.Server):
+    """Opens a page in the browser as soon as the port accepts connections."""
+
+    def __init__(self, config: uvicorn.Config, page: str | None) -> None:
+        super().__init__(config)
+        self._page = page
+
+    async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        await super().startup(sockets=sockets)
+        if self.started and self._page:
+            # Some browsers only return control when they are closed.
+            threading.Thread(target=webbrowser.open, args=(self._page,), daemon=True).start()
 
 
 @cli.command()
@@ -39,10 +59,28 @@ def init() -> None:
 
 
 @cli.command()
-def serve(port: Annotated[int, typer.Option(help="Port on 127.0.0.1")] = 8765) -> None:
-    """Start the API and, once it has been built, the web interface."""
-    typer.echo(f"AI Chat Backup Manager: http://127.0.0.1:{port}")
-    uvicorn.run("app.main:create_app", factory=True, host="127.0.0.1", port=port)
+def serve(
+    port: Annotated[int, typer.Option(help="Port on 127.0.0.1")] = 8765,
+    open_browser: Annotated[
+        bool, typer.Option("--open", help="Open the web interface in your browser")
+    ] = False,
+) -> None:
+    """Start the API and the web interface."""
+    url = f"http://127.0.0.1:{port}"
+    typer.echo(f"AI Chat Backup Manager: {url}")
+    has_interface = default_dist() is not None
+    if not has_interface:
+        typer.echo(
+            "The web interface is missing, only the API is available. Install the .whl file from "
+            "the GitHub releases page, or run `npm ci` and `npm run build` in frontend/.",
+            err=True,
+        )
+    config = uvicorn.Config("app.main:create_app", factory=True, host="127.0.0.1", port=port)
+    server = _Server(config, url if open_browser and has_interface else None)
+    with contextlib.suppress(KeyboardInterrupt):
+        server.run()
+    if not server.started:
+        sys.exit(3)  # like uvicorn.run
 
 
 @cli.command()

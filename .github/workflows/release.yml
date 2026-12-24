@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  # A trial run: builds and tests the wheel, but publishes nothing.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Check that the tag names the version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(PYTHONPATH=backend python -c 'import app; print(app.__version__)')
+          test "$GITHUB_REF_NAME" = "v$version" || { echo "The version is $version"; exit 1; }
+      - run: python -m pip install build
+      - run: python scripts/build_wheel.py
+      - run: sha256sum *.whl | tee SHA256SUMS.txt
+        working-directory: backend/dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheel
+          path: |
+            backend/dist/*.whl
+            backend/dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  smoke-test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: windows-latest, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheel
+          path: wheel
+      # Installs into a new environment outside the checkout. Node.js is not involved.
+      - run: python scripts/smoke_test_wheel.py wheel/*.whl
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: smoke-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheel
+      - run: gh release create "$GITHUB_REF_NAME" *.whl SHA256SUMS.txt --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

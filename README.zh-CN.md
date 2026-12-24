@@ -25,6 +25,7 @@
 - **中文检索好用。** 支持中英文全文检索，通常远不到一秒就有结果，两个字的词和代码片段也能搜。
 - **换个平台接着聊。** 把对话打包成 Markdown，粘贴到另一个 AI 里继续。默认遮盖 API Key、Token 和本机路径。
 - **自动运行。** 自带定时静默同步、完整性校验和在线热备份。
+- **中英文界面。** 默认跟随浏览器语言，点一下即可切换。
 
 | 跨平台续聊，自动脱敏 | 导入官方网页导出包 |
 | --- | --- |
@@ -32,33 +33,36 @@
 
 ## 快速开始
 
-需要 Python 3.11+ 和 Node.js 22.12+。
+只需要 Python 3.11 或更高版本，不需要 Node.js。
+[Releases 页面](https://github.com/chy1145141919810/ai-chat-backup-manager/releases)的安装包已经包含网页界面。
 
-**1. 获取代码并构建界面**
-
-```bash
-git clone https://github.com/chy1145141919810/ai-chat-backup-manager.git
-cd ai-chat-backup-manager/frontend
-npm install
-npm run build
-```
-
-**2. 安装**
+**1. 安装。** 推荐使用 [pipx](https://pipx.pypa.io) 或 [uv](https://docs.astral.sh/uv/)：
 
 ```bash
-cd ../backend
-python -m venv .venv
-source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -e .
+pipx install https://github.com/chy1145141919810/ai-chat-backup-manager/releases/download/v0.1.0/ai_chat_backup_manager-0.1.0-py3-none-any.whl
 ```
-
-**3. 启动**
 
 ```bash
-ai-chat-backup serve
+uv tool install https://github.com/chy1145141919810/ai-chat-backup-manager/releases/download/v0.1.0/ai_chat_backup_manager-0.1.0-py3-none-any.whl
 ```
 
-打开 <http://127.0.0.1:8765>，点击“立即增量同步”。首次同步要读取全部历史，可能需要几分钟，之后只读取有变化的会话。
+也可以直接用 pip，建议装在虚拟环境里：
+
+```bash
+python -m venv ai-chat-backup
+source ai-chat-backup/bin/activate   # Windows PowerShell: ai-chat-backup\Scripts\Activate.ps1
+pip install https://github.com/chy1145141919810/ai-chat-backup-manager/releases/download/v0.1.0/ai_chat_backup_manager-0.1.0-py3-none-any.whl
+```
+
+**2. 启动。** 浏览器会自动打开 <http://127.0.0.1:8765>：
+
+```bash
+ai-chat-backup serve --open
+```
+
+**3. 点击“立即增量同步”。** 首次同步要读取全部历史，可能需要几分钟，之后只读取有变化的会话。
+
+想修改代码或自己构建，见[从源码开发](#从源码开发)。
 
 ## 支持的平台
 
@@ -159,7 +163,7 @@ flowchart LR
 
 | 命令 | 作用 |
 | --- | --- |
-| `ai-chat-backup serve [--port 8765]` | 启动程序 |
+| `ai-chat-backup serve [--port 8765] [--open]` | 启动程序，加 `--open` 会自动打开浏览器 |
 | `ai-chat-backup sync [--provider claude]` | 立即同步 |
 | `ai-chat-backup import <文件>` | 导入网页导出包 |
 | `ai-chat-backup sources` | 查看同步时会读取哪些目录 |
@@ -188,6 +192,30 @@ paths = ["~/some-other-folder"]  # 填写后会替代自动探测
 也可以用 `AI_CHAT_CONFIG_FILE` 指定其他文件。
 
 HTTP API 的说明见 [docs/api.md](docs/api.md)（英文）。
+
+## 从源码开发
+
+需要 Python 3.11+ 和 Node.js 22.12+。
+
+```bash
+git clone https://github.com/chy1145141919810/ai-chat-backup-manager.git
+cd ai-chat-backup-manager/frontend
+npm ci
+npm run build
+
+cd ../backend
+python -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -e .
+ai-chat-backup serve --open
+```
+
+如果要自己打出和 Release 相同的安装包，在项目根目录运行下面的命令，产物在 `backend/dist/`：
+
+```bash
+python -m pip install build
+python scripts/build_wheel.py
+```
 
 ## 贡献新的 Provider Adapter
 

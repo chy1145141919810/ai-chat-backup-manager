@@ -2,14 +2,13 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { listConversations, searchMessages } from '../api/client';
 import type { ConversationSummary, SearchHit } from '../api/types';
 import { toQuery, type Filters } from '../lib/filters';
-import { formatCount, formatTime, kindName, UNTITLED, workspaceName } from '../lib/format';
-import { errorMessage, useDebounced } from '../lib/hooks';
+import { formatTime, kindName, workspaceName } from '../lib/format';
+import { useDebounced } from '../lib/hooks';
+import { errorMessage, useMessages } from '../lib/i18n';
 import { Snippet } from '../lib/snippet';
 import { Notice, ProviderDot, SideBadge, Skeleton, WebBadge } from './common';
 
 const PAGE_SIZE = 50;
-const KIND_LABELS = { text: '', thinking: '思考', tool_call: '工具调用', tool_result: '工具结果' };
-const ROLE_LABELS = { user: '用户', assistant: '助手', system: '系统', tool: '工具' };
 
 interface Page<T> {
   items: T[];
@@ -21,19 +20,20 @@ function PagedList<T>({
   load,
   onLoaded,
   getId,
-  unit,
+  describeTotal,
   empty,
   children,
 }: {
   load: (offset: number, signal?: AbortSignal) => Promise<Page<T>>;
   onLoaded?: (items: T[]) => void;
   getId: (item: T) => number;
-  unit: string;
+  describeTotal: (total: number) => string;
   empty: ReactNode;
   children: (item: T) => ReactNode;
 }) {
+  const { list } = useMessages();
   const [page, setPage] = useState<Page<T>>();
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<unknown>();
   const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
@@ -46,7 +46,7 @@ function PagedList<T>({
         onLoaded?.(first.items);
       },
       (reason: unknown) => {
-        if (!controller.signal.aborted) setError(errorMessage(reason));
+        if (!controller.signal.aborted) setError(reason);
       },
     );
     return () => controller.abort();
@@ -65,17 +65,20 @@ function PagedList<T>({
       });
       setError(undefined);
     } catch (reason) {
-      setError(errorMessage(reason));
+      setError(reason);
     } finally {
       setLoadingMore(false);
     }
   };
 
-  if (!page) return error ? <Notice title="加载失败">{error}</Notice> : <Skeleton rows={8} />;
+  const problem = error === undefined ? undefined : errorMessage(error);
+  if (!page) {
+    return problem ? <Notice title={list.loadFailed}>{problem}</Notice> : <Skeleton rows={8} />;
+  }
   return (
     <>
       <p role="status" className="border-border text-muted border-b px-3 py-1.5 text-xs">
-        匹配 {formatCount(page.total)} {unit}
+        {describeTotal(page.total)}
       </p>
       {page.items.length === 0 && empty}
       <ul>
@@ -83,7 +86,7 @@ function PagedList<T>({
           <li key={getId(item)}>{children(item)}</li>
         ))}
       </ul>
-      {error && <p className="text-error p-3 text-xs">{error}</p>}
+      {problem && <p className="text-error p-3 text-xs">{problem}</p>}
       {page.items.length < page.total && (
         <div className="p-3 text-center">
           <button
@@ -92,9 +95,7 @@ function PagedList<T>({
             onClick={() => void loadMore()}
             disabled={loadingMore}
           >
-            {loadingMore
-              ? '正在加载…'
-              : `加载更多（还有 ${formatCount(page.total - page.items.length)}）`}
+            {loadingMore ? list.loadingMore : list.loadMore(page.total - page.items.length)}
           </button>
         </div>
       )}
@@ -126,6 +127,7 @@ function Row({
 }
 
 function ConversationRow({ conversation }: { conversation: ConversationSummary }) {
+  const t = useMessages();
   const { provider, tags } = conversation;
   return (
     <>
@@ -139,12 +141,12 @@ function ConversationRow({ conversation }: { conversation: ConversationSummary }
         <span>{formatTime(conversation.updated_at ?? conversation.created_at)}</span>
       </span>
       <span className="line-clamp-2 font-semibold wrap-anywhere">
-        {conversation.title ?? UNTITLED}
+        {conversation.title ?? t.untitled}
       </span>
       <span className="flex w-full items-end justify-between gap-2">
         <span className="flex min-w-0 flex-wrap gap-1">
           {conversation.source_missing && (
-            <span className="badge badge-warn">源端已删 · 已保底</span>
+            <span className="badge badge-warn">{t.deletedAtSource}</span>
           )}
           {tags.slice(0, 2).map((tag) => (
             <span key={tag} className="badge">
@@ -154,8 +156,8 @@ function ConversationRow({ conversation }: { conversation: ConversationSummary }
           {tags.length > 2 && <span className="badge">+{tags.length - 2}</span>}
         </span>
         <span className="text-muted shrink-0 text-xs">
-          {conversation.starred && <span aria-label="已收藏">★ </span>}
-          {formatCount(conversation.message_count)} 条
+          {conversation.starred && <span aria-label={t.list.starred}>★ </span>}
+          {t.list.messages(conversation.message_count)}
         </span>
       </span>
     </>
@@ -163,13 +165,14 @@ function ConversationRow({ conversation }: { conversation: ConversationSummary }
 }
 
 function HitRow({ hit }: { hit: SearchHit }) {
-  const kind = KIND_LABELS[hit.kind];
+  const t = useMessages();
+  const kind = t.list.kinds[hit.kind];
   return (
     <>
       <span className="text-muted flex w-full items-center justify-between gap-2 text-xs">
         <span className="text-foreground flex min-w-0 items-center gap-1.5 font-medium">
           <ProviderDot provider={hit.provider} />
-          <span className="truncate">{hit.title ?? UNTITLED}</span>
+          <span className="truncate">{hit.title ?? t.untitled}</span>
         </span>
         <span className="shrink-0">{formatTime(hit.created_at)}</span>
       </span>
@@ -177,7 +180,7 @@ function HitRow({ hit }: { hit: SearchHit }) {
         <Snippet text={hit.snippet} />
       </span>
       <span className="text-muted truncate text-xs">
-        {kind || ROLE_LABELS[hit.role]}
+        {kind || t.list.roles[hit.role]}
         {hit.workspace && ` · #${workspaceName(hit.workspace)}`}
       </span>
     </>
@@ -211,6 +214,7 @@ export function ConversationListPane({
   hasData: boolean;
   className: string;
 }) {
+  const { list, ...t } = useMessages();
   const [input, setInput] = useState('');
   const [includeTools, setIncludeTools] = useState(true);
   const query = useDebounced(input.trim(), 200);
@@ -246,20 +250,20 @@ export function ConversationListPane({
   const key = JSON.stringify([filters, version]);
   const narrowed = [
     filters.workspace && `#${workspaceName(filters.workspace)}`,
-    filters.tag && `标签 #${filters.tag}`,
+    filters.tag && list.tagFilter(filters.tag),
   ].filter(Boolean);
 
   return (
     <section
-      aria-label="对话列表"
+      aria-label={list.title}
       className={`border-border bg-content w-full shrink-0 flex-col border-r sm:w-80 lg:w-90 ${className}`}
     >
       <div className="border-border bg-card space-y-2 border-b p-3">
         <input
           type="search"
           className="field"
-          placeholder="全文检索正文与代码（支持中英文）…"
-          aria-label="全文检索"
+          placeholder={list.searchPlaceholder}
+          aria-label={list.search}
           maxLength={500}
           value={input}
           onChange={(event) => setInput(event.target.value)}
@@ -280,18 +284,18 @@ export function ConversationListPane({
                 )
               }
             />
-            仅看源端已删
+            {list.onlyMissing}
           </label>
           <label
             className="flex items-center gap-1"
-            title="空对话没有可读的消息；内部对话由应用自己发起，例如子代理和 Codex 的审批检查"
+            title={list.showHiddenHint}
           >
             <input
               type="checkbox"
               checked={filters.showHidden}
               onChange={(event) => onChange({ showHidden: event.target.checked })}
             />
-            显示空/内部对话
+            {list.showHidden}
           </label>
           {query && (
             <label className="flex items-center gap-1">
@@ -300,7 +304,7 @@ export function ConversationListPane({
                 checked={includeTools}
                 onChange={(event) => setIncludeTools(event.target.checked)}
               />
-              包含工具输出
+              {list.includeTools}
             </label>
           )}
         </div>
@@ -312,7 +316,7 @@ export function ConversationListPane({
             onClick={() => onChange({ workspace: undefined, tag: undefined })}
           >
             <span className="truncate">{narrowed.join(' · ')}</span>
-            <span className="ml-1 shrink-0">✕ 清除</span>
+            <span className="ml-1 shrink-0">{list.clear}</span>
           </button>
         )}
       </div>
@@ -322,8 +326,8 @@ export function ConversationListPane({
             key={`${key}${includeTools}${query}`}
             load={loadHits}
             getId={(hit) => hit.message_id}
-            unit="条消息"
-            empty={<Notice title="没有命中">换个词，或放宽左侧的筛选条件</Notice>}
+            describeTotal={list.hits}
+            empty={<Notice title={list.noHits}>{list.noHitsHint}</Notice>}
           >
             {(hit) => (
               <Row
@@ -340,15 +344,15 @@ export function ConversationListPane({
             load={loadList}
             onLoaded={reportFirst}
             getId={(conversation) => conversation.id}
-            unit="条对话"
+            describeTotal={list.conversations}
             empty={
               hasData ? (
-                <Notice title="无匹配对话">试试放宽筛选条件</Notice>
+                <Notice title={list.noMatch}>{list.noMatchHint}</Notice>
               ) : (
-                <Notice title="保险库还是空的">
-                  <p>首次同步会读取全部本地历史，可能需要几分钟。</p>
+                <Notice title={list.emptyVault}>
+                  <p>{list.emptyVaultHint}</p>
                   <button type="button" className="btn btn-primary" onClick={onSync}>
-                    立即增量同步
+                    {t.syncNow}
                   </button>
                 </Notice>
               )

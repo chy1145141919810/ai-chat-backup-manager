@@ -12,9 +12,9 @@ Your chats with Claude, ChatGPT and Gemini live on someone else's server, or in 
 that cleans up after itself. An account can be banned, a session can be deleted. This project
 copies the history into one SQLite file on your own computer and never deletes anything from it.
 
-![Main window with a conversation whose source has been deleted](docs/screenshots/main-dark.webp)
+![Main window with a conversation whose source has been deleted](docs/screenshots/en/main-dark.webp)
 
-*All conversations in the screenshots are made up. The interface is in Chinese for now.*
+*All conversations in the screenshots are made up.*
 
 ## What makes it different
 
@@ -29,41 +29,46 @@ Most tools for chat history are viewers: when the source is gone, so is what the
 - **Continue anywhere.** Pack a conversation as Markdown and paste it into another AI. API keys,
   tokens and local paths are masked by default.
 - **Runs by itself.** A silent scheduled sync, a health check and live backups are built in.
+- **English and Chinese interface.** It follows your browser, and one click switches it.
 
 | Continue a chat elsewhere, with secrets masked | Import an official web export |
 | --- | --- |
-| ![Context packer with masked key and path](docs/screenshots/continue-context.webp) | ![Import dialog](docs/screenshots/import-light.webp) |
+| ![Context packer with masked key and path](docs/screenshots/en/continue-context.webp) | ![Import dialog](docs/screenshots/en/import-light.webp) |
 
 ## Quick start
 
-You need Python 3.11+ and Node.js 22.12+.
+You need Python 3.11 or newer, and nothing else. The package from the
+[releases page](https://github.com/chy1145141919810/ai-chat-backup-manager/releases) already contains
+the web interface.
 
-**1. Get the code and build the interface**
-
-```bash
-git clone https://github.com/chy1145141919810/ai-chat-backup-manager.git
-cd ai-chat-backup-manager/frontend
-npm install
-npm run build
-```
-
-**2. Install**
+**1. Install** it with [pipx](https://pipx.pypa.io) or [uv](https://docs.astral.sh/uv/):
 
 ```bash
-cd ../backend
-python -m venv .venv
-source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
-pip install -e .
+pipx install https://github.com/chy1145141919810/ai-chat-backup-manager/releases/download/v0.1.0/ai_chat_backup_manager-0.1.0-py3-none-any.whl
 ```
-
-**3. Start**
 
 ```bash
-ai-chat-backup serve
+uv tool install https://github.com/chy1145141919810/ai-chat-backup-manager/releases/download/v0.1.0/ai_chat_backup_manager-0.1.0-py3-none-any.whl
 ```
 
-Open <http://127.0.0.1:8765> and click “立即增量同步” (sync now). The first sync reads your whole
-history and can take minutes. Later ones only read what changed.
+Plain pip works too. Use a virtual environment for it:
+
+```bash
+python -m venv ai-chat-backup
+source ai-chat-backup/bin/activate   # Windows PowerShell: ai-chat-backup\Scripts\Activate.ps1
+pip install https://github.com/chy1145141919810/ai-chat-backup-manager/releases/download/v0.1.0/ai_chat_backup_manager-0.1.0-py3-none-any.whl
+```
+
+**2. Start** it. This opens <http://127.0.0.1:8765> in your browser:
+
+```bash
+ai-chat-backup serve --open
+```
+
+**3. Click “Sync now”.** The first sync reads your whole history and can take minutes. Later ones
+only read what changed.
+
+To change the code or build it yourself, see [Build from source](#build-from-source).
 
 ## Supported platforms
 
@@ -175,7 +180,7 @@ threat model and how to report a problem are in [SECURITY.md](SECURITY.md).
 
 | Command | Purpose |
 | --- | --- |
-| `ai-chat-backup serve [--port 8765]` | Start the application |
+| `ai-chat-backup serve [--port 8765] [--open]` | Start the application, `--open` shows it in your browser |
 | `ai-chat-backup sync [--provider claude]` | Sync now |
 | `ai-chat-backup import <file>` | Import a web export |
 | `ai-chat-backup sources` | Show which folders a sync reads |
@@ -205,6 +210,31 @@ It belongs in `%APPDATA%\ai-chat-backup-manager\` on Windows, in
 `~/.config/ai-chat-backup-manager/` on Linux. `AI_CHAT_CONFIG_FILE` points to another file.
 
 The HTTP API is described in [docs/api.md](docs/api.md).
+
+## Build from source
+
+You need Python 3.11+ and Node.js 22.12+.
+
+```bash
+git clone https://github.com/chy1145141919810/ai-chat-backup-manager.git
+cd ai-chat-backup-manager/frontend
+npm ci
+npm run build
+
+cd ../backend
+python -m venv .venv
+source .venv/bin/activate        # Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -e .
+ai-chat-backup serve --open
+```
+
+To build the package that the releases contain, run this in the main folder. The result is in
+`backend/dist/`:
+
+```bash
+python -m pip install build
+python scripts/build_wheel.py
+```
 
 ## Add a provider
 

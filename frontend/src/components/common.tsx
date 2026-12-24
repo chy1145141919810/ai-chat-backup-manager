@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import type { ProviderId } from '../api/types';
 import { PROVIDERS } from '../lib/format';
+import { useMessages } from '../lib/i18n';
 
 export function ProviderDot({ provider }: { provider: ProviderId }) {
   return (
@@ -10,25 +11,28 @@ export function ProviderDot({ provider }: { provider: ProviderId }) {
 
 /** Marks conversations from a web export, as opposed to those of a local application. */
 export function WebBadge() {
+  const t = useMessages();
   return (
-    <span className="badge" title="从网页端导出包导入">
-      Web
+    <span className="badge" title={t.webBadgeHint}>
+      {t.webBadge}
     </span>
   );
 }
 
 /** Marks a chat that was opened next to another conversation. */
 export function SideBadge() {
+  const t = useMessages();
   return (
-    <span className="badge" title="从另一段对话旁边打开的侧栏聊天">
-      侧栏
+    <span className="badge" title={t.sideBadgeHint}>
+      {t.sideBadge}
     </span>
   );
 }
 
 export function Skeleton({ rows }: { rows: number }) {
+  const t = useMessages();
   return (
-    <div role="status" aria-label="正在加载" className="animate-pulse">
+    <div role="status" aria-label={t.loading} className="animate-pulse">
       {Array.from({ length: rows }, (_, index) => (
         <div key={index} className="border-border space-y-2 border-b p-3">
           <div className="bg-accent h-3 w-1/3 rounded" />
@@ -64,6 +68,7 @@ export function Modal({
   drawer?: boolean;
   children: ReactNode;
 }) {
+  const t = useMessages();
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const element = dialog.current;
@@ -92,7 +97,7 @@ export function Modal({
           <h2 className="font-semibold">{title}</h2>
           {subtitle && <p className="text-muted text-xs">{subtitle}</p>}
         </div>
-        <button type="button" className="btn" onClick={onClose} aria-label="关闭">
+        <button type="button" className="btn" onClick={onClose} aria-label={t.close}>
           ✕
         </button>
       </div>

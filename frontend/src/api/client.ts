@@ -16,6 +16,7 @@ import type {
   Stats,
   SyncResponse,
 } from './types';
+import { InterfaceError } from '../lib/i18n';
 
 const BASE_URL = '/api/v1';
 
@@ -24,7 +25,7 @@ function describe(body: unknown): string | null {
   const detail = (body as { detail?: unknown } | null)?.detail;
   if (typeof detail === 'string') return detail;
   if (Array.isArray(detail)) {
-    return detail.map((item: { msg?: string }) => item.msg?.replace('Value error, ', '') ?? '').join('；');
+    return detail.map((item: { msg?: string }) => item.msg?.replace('Value error, ', '') ?? '').join('; ');
   }
   return null;
 }
@@ -35,11 +36,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     response = await fetch(`${BASE_URL}${path}`, init);
   } catch (error) {
     if (init?.signal?.aborted) throw error;
-    throw new Error('无法连接后端，请确认 ai-chat-backup serve 正在运行', { cause: error });
+    throw new InterfaceError((t) => t.errors.offline, { cause: error });
   }
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);
-    throw new Error(describe(body) ?? `请求失败（HTTP ${response.status}）`);
+    const detail = describe(body);
+    throw detail ? new Error(detail) : new InterfaceError((t) => t.errors.http(response.status));
   }
   return (await response.json()) as T;
 }

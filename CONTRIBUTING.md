@@ -15,7 +15,7 @@ This project handles private conversations. These rules have no exceptions:
 
 ## Development
 
-Install the project as described in the [README](README.md#quick-start). For the backend, also run
+Install the project as described in the [README](README.md#build-from-source). For the backend, also run
 `pip install -e ".[dev]"` in `backend/`. For the frontend, keep the backend running, start
 `npm run dev` in `frontend/` and open <http://127.0.0.1:5173>.
 
@@ -23,8 +23,8 @@ Run what CI runs before you open a pull request:
 
 ```bash
 cd backend
-ruff check .
-ruff format --check .
+ruff check . ../scripts --config pyproject.toml
+ruff format --check . ../scripts --config pyproject.toml
 pytest
 
 cd ../frontend
@@ -41,6 +41,8 @@ npm run build
   `0002_description.sql`. Do not change a script that has been released.
 - **API models exist twice.** Change `frontend/src/api/types.ts` along with the backend.
   `backend/tests/test_contract.py` compares the field names.
+- **Interface texts exist in Chinese and English**, in `frontend/src/lib/messages.ts`. The build fails
+  when one is missing.
 
 ## Writing an adapter
 

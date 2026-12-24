@@ -11,13 +11,12 @@ import { exportUrl, getConversation, updateConversation } from '../api/client';
 import type { ConversationDetail, ConversationUpdate } from '../api/types';
 import {
   assistantName,
-  formatCount,
   formatFullTime,
   kindName,
-  UNTITLED,
   workspaceName,
 } from '../lib/format';
-import { errorMessage, useAsync } from '../lib/hooks';
+import { useAsync } from '../lib/hooks';
+import { errorMessage, useMessages } from '../lib/i18n';
 import { contains, toItems, type StepMode } from '../lib/steps';
 import { ContinueContextModal } from './ContinueContextModal';
 import { MessageItem } from './MessageItem';
@@ -28,6 +27,7 @@ import { Notice, ProviderDot, SideBadge, Skeleton, WebBadge } from './common';
 const WINDOW = 60;
 
 function TagEditor({ tags, onSave }: { tags: string[]; onSave: (tags: string[]) => void }) {
+  const { reader } = useMessages();
   const [draft, setDraft] = useState('');
   const add = (event: FormEvent) => {
     event.preventDefault();
@@ -43,7 +43,7 @@ function TagEditor({ tags, onSave }: { tags: string[]; onSave: (tags: string[]) 
           <button
             type="button"
             className="hover:text-foreground ml-1"
-            aria-label={`删除标签 ${tag}`}
+            aria-label={reader.removeTag(tag)}
             onClick={() => onSave(tags.filter((other) => other !== tag))}
           >
             ✕
@@ -53,8 +53,8 @@ function TagEditor({ tags, onSave }: { tags: string[]; onSave: (tags: string[]) 
       <form onSubmit={add}>
         <input
           className="field w-28 py-0.5"
-          placeholder="＋ 添加标签"
-          aria-label="添加标签"
+          placeholder={reader.addTagPlaceholder}
+          aria-label={reader.addTag}
           maxLength={64}
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
@@ -65,6 +65,7 @@ function TagEditor({ tags, onSave }: { tags: string[]; onSave: (tags: string[]) 
 }
 
 function ExportMenu({ id }: { id: number }) {
+  const { reader } = useMessages();
   const [sanitize, setSanitize] = useState(true);
   return (
     <details
@@ -73,7 +74,7 @@ function ExportMenu({ id }: { id: number }) {
         if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
       }}
     >
-      <summary className="btn list-none">导出 ▾</summary>
+      <summary className="btn list-none">{reader.export}</summary>
       <div
         tabIndex={-1}
         className="border-border bg-card absolute right-0 z-10 mt-1 w-52 space-y-2 rounded-lg border p-3 shadow-lg"
@@ -84,35 +85,32 @@ function ExportMenu({ id }: { id: number }) {
             checked={sanitize}
             onChange={(event) => setSanitize(event.target.checked)}
           />
-          自动脱敏（路径与密钥）
+          {reader.sanitize}
         </label>
         <a className="btn w-full" href={exportUrl(id, 'markdown', sanitize)} download>
-          导出 Markdown
+          {reader.exportMarkdown}
         </a>
         <a className="btn w-full" href={exportUrl(id, 'json', sanitize)} download>
-          导出 JSON
+          {reader.exportJson}
         </a>
       </div>
     </details>
   );
 }
 
-const MODES: [StepMode, string][] = [
-  ['collapsed', '折叠'],
-  ['hidden', '隐藏'],
-  ['expanded', '展开'],
-];
+const MODES: StepMode[] = ['collapsed', 'hidden', 'expanded'];
 
 function StepSwitch({ mode, onChange }: { mode: StepMode; onChange: (mode: StepMode) => void }) {
+  const { reader } = useMessages();
   return (
     <div
       role="group"
-      aria-label="思考与工具过程"
-      title="思考、工具调用和系统消息的显示方式，不影响备份与导出"
+      aria-label={reader.stepsLabel}
+      title={reader.stepsHint}
       className="border-border text-muted flex items-center gap-0.5 rounded-md border p-0.5 text-xs"
     >
-      <span className="px-1.5">过程</span>
-      {MODES.map(([value, name]) => (
+      <span className="px-1.5">{reader.steps}</span>
+      {MODES.map((value) => (
         <button
           key={value}
           type="button"
@@ -122,7 +120,7 @@ function StepSwitch({ mode, onChange }: { mode: StepMode; onChange: (mode: StepM
             mode === value ? 'bg-accent text-foreground font-semibold' : 'hover:text-foreground'
           }`}
         >
-          {name}
+          {reader.stepModes[value]}
         </button>
       ))}
     </div>
@@ -158,6 +156,7 @@ function MessageStream({
   /** Where to continue reading after the mode was changed. */
   anchor: Anchor | undefined;
 }) {
+  const { reader } = useMessages();
   const { messages } = conversation;
   const assistant = assistantName(conversation);
   const items = useMemo(() => toItems(messages, mode, messageId), [messages, mode, messageId]);
@@ -173,12 +172,12 @@ function MessageStream({
     <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex w-full max-w-[860px] flex-col gap-3.5 px-4 py-5 sm:px-6">
         {messages.length === 0 && (
-          <Notice title="这段对话没有可读的消息">
-            Codex 子代理线程有时只包含加密内容，因此没有可以备份的文字。
+          <Notice title={reader.noMessages}>
+            {reader.noMessagesHint}
           </Notice>
         )}
         {messages.length > 0 && items.length === 0 && (
-          <Notice title="这段对话只有内部过程">把上方的「过程」切换为「折叠」即可查看</Notice>
+          <Notice title={reader.onlySteps}>{reader.onlyStepsHint}</Notice>
         )}
         {start > 0 && (
           <button
@@ -186,7 +185,7 @@ function MessageStream({
             className="btn"
             onClick={() => setStart(Math.max(0, start - WINDOW))}
           >
-            显示更早的内容（还有 {formatCount(start)} 项）
+            {reader.showEarlier(start)}
           </button>
         )}
         {items.slice(start, end).map((item) =>
@@ -209,7 +208,7 @@ function MessageStream({
         {remaining > 0 && (
           <div className="flex gap-2">
             <button type="button" className="btn flex-1" onClick={() => setEnd(end + WINDOW)}>
-              显示后续内容（还有 {formatCount(remaining)} 项）
+              {reader.showLater(remaining)}
             </button>
             <button
               type="button"
@@ -219,7 +218,7 @@ function MessageStream({
                 setEnd(items.length);
               }}
             >
-              跳到最后
+              {reader.toEnd}
             </button>
           </div>
         )}
@@ -236,6 +235,7 @@ function RelatedChats({
   conversation: ConversationDetail;
   onSelect: (id: number) => void;
 }) {
+  const t = useMessages();
   const { parent_conversation: parent, side_conversations: chats } = conversation;
   return (
     <>
@@ -243,25 +243,25 @@ function RelatedChats({
         <button
           type="button"
           className="text-link block max-w-full truncate text-left text-xs hover:underline"
-          title="打开所属的对话"
+          title={t.reader.openParent}
           onClick={() => onSelect(parent.id)}
         >
-          ↳ 侧栏 · 属于《{parent.title ?? UNTITLED}》
+          {t.reader.parent(parent.title ?? t.untitled)}
         </button>
       )}
       {chats.length > 0 && (
         <div className="flex max-h-20 flex-wrap items-center gap-1.5 overflow-y-auto text-xs">
-          <span className="text-muted">侧栏聊天：</span>
+          <span className="text-muted">{t.reader.sideChats}</span>
           {chats.map((chat) => (
             <button
               key={chat.id}
               type="button"
               className="badge hover:text-foreground max-w-60"
-              title={chat.title ?? UNTITLED}
+              title={chat.title ?? t.untitled}
               onClick={() => onSelect(chat.id)}
             >
-              <span className="truncate">{chat.title ?? UNTITLED}</span>
-              <span className="ml-1 shrink-0">· {formatCount(chat.message_count)} 条</span>
+              <span className="truncate">{chat.title ?? t.untitled}</span>
+              <span className="ml-1 shrink-0">· {t.list.messages(chat.message_count)}</span>
             </button>
           ))}
         </div>
@@ -289,22 +289,23 @@ function Reader({
   onEdited: (conversation: ConversationDetail) => void;
   onBack: () => void;
 }) {
+  const t = useMessages();
   const scroller = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<{ messageId?: number; at?: Anchor }>({});
   const load = useCallback((signal: AbortSignal) => getConversation(id, signal), [id]);
   const { data, error } = useAsync(load, version);
   const [saved, setSaved] = useState<Pick<ConversationDetail, 'starred' | 'tags'>>();
-  const [saveError, setSaveError] = useState<string>();
+  const [saveError, setSaveError] = useState<unknown>();
   const [packing, setPacking] = useState(false);
 
   const back = (
     <button type="button" className="btn sm:hidden" onClick={onBack}>
-      ← 返回列表
+      {t.reader.back}
     </button>
   );
   if (!data) {
     return error ? (
-      <Notice title="无法打开对话">
+      <Notice title={t.reader.openFailed}>
         {error}
         {back}
       </Notice>
@@ -324,7 +325,7 @@ function Reader({
       onEdited(result);
     } catch (reason) {
       setSaved({ starred, tags });
-      setSaveError(errorMessage(reason));
+      setSaveError(reason);
     }
   };
 
@@ -348,26 +349,28 @@ function Reader({
                 · #{workspaceName(conversation.workspace)}
               </span>
             )}
-            <span>· {formatCount(conversation.message_count)} 条消息</span>
+            <span>· {t.reader.messages(conversation.message_count)}</span>
             {conversation.source_missing && (
               <span
                 className="badge badge-warn"
                 title={
                   conversation.missing_since
-                    ? `${formatFullTime(conversation.missing_since)} 发现源端缺失`
+                    ? t.reader.missingSince(formatFullTime(conversation.missing_since))
                     : undefined
                 }
               >
-                源端已删 · 已保底
+                {t.deletedAtSource}
               </span>
             )}
           </div>
           <h2 className="line-clamp-2 text-base font-semibold wrap-anywhere">
-            {conversation.title ?? UNTITLED}
+            {conversation.title ?? t.untitled}
           </h2>
           <RelatedChats conversation={conversation} onSelect={onSelect} />
           <TagEditor tags={conversation.tags} onSave={(tags) => void save({ tags })} />
-          {saveError && <p className="text-error text-xs">保存失败：{saveError}</p>}
+          {saveError !== undefined && (
+            <p className="text-error text-xs">{t.reader.saveFailed(errorMessage(saveError))}</p>
+          )}
         </div>
         <div className="flex flex-wrap gap-2">
           <StepSwitch
@@ -383,11 +386,11 @@ function Reader({
             aria-pressed={conversation.starred}
             onClick={() => void save({ starred: !conversation.starred })}
           >
-            {conversation.starred ? '★ 已收藏' : '☆ 收藏'}
+            {conversation.starred ? t.reader.starred : t.reader.star}
           </button>
           <ExportMenu id={id} />
           <button type="button" className="btn btn-primary" onClick={() => setPacking(true)}>
-            复制续聊 Context
+            {t.reader.continue}
           </button>
         </div>
       </header>
@@ -417,11 +420,12 @@ export function ReaderPane({
   onBack: () => void;
   className: string;
 }) {
+  const { reader } = useMessages();
   const [mode, setMode] = useState<StepMode>('collapsed');
   return (
     <main className={`bg-background min-w-0 flex-1 flex-col ${className}`}>
       {id === undefined ? (
-        <Notice title="选择一段对话开始阅读">左侧可以按平台、工作区和标签筛选</Notice>
+        <Notice title={reader.choose}>{reader.chooseHint}</Notice>
       ) : (
         <Reader key={id} id={id} mode={mode} onMode={setMode} {...props} />
       )}

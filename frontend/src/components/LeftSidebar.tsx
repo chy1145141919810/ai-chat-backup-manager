@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from 'react';
 import type { ProviderId, Stats } from '../api/types';
 import type { Filters, View } from '../lib/filters';
 import { CATEGORIES, categoryName, formatCount, PROVIDERS, workspaceLabels } from '../lib/format';
+import { useMessages } from '../lib/i18n';
 import { Modal, ProviderDot } from './common';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -53,9 +54,10 @@ interface Props {
 }
 
 export function LeftSidebar(props: Props) {
+  const t = useMessages();
   return (
     <aside
-      aria-label="筛选"
+      aria-label={t.sidebar.title}
       className="border-border bg-sidebar hidden w-57 shrink-0 flex-col justify-between gap-4 overflow-y-auto border-r p-3 md:flex"
     >
       <SidebarContent {...props} />
@@ -65,12 +67,13 @@ export function LeftSidebar(props: Props) {
 
 /** The same filters for screens that are too narrow for the sidebar. */
 export function FilterDrawer({ onClose, ...props }: Props & { onClose: () => void }) {
+  const t = useMessages();
   return (
-    <Modal title="筛选" drawer onClose={onClose}>
+    <Modal title={t.sidebar.title} drawer onClose={onClose}>
       <div className="space-y-4 p-3">
         <SidebarContent {...props} />
         <button type="button" className="btn btn-primary w-full" onClick={onClose}>
-          查看结果
+          {t.sidebar.showResults}
         </button>
       </div>
     </Modal>
@@ -78,11 +81,12 @@ export function FilterDrawer({ onClose, ...props }: Props & { onClose: () => voi
 }
 
 function SidebarContent({ stats, filters, onChange }: Props) {
+  const { sidebar } = useMessages();
   // The platforms are counted within the other filters, workspaces and tags within the source.
   const views: [View, string, number | undefined][] = [
-    ['all', '全部对话', stats?.view_counts.all],
-    ['starred', '星标收藏', stats?.view_counts.starred],
-    ['missing', '源端已删（已保底）', stats?.view_counts.source_missing],
+    ['all', sidebar.all, stats?.view_counts.all],
+    ['starred', sidebar.starred, stats?.view_counts.starred],
+    ['missing', sidebar.missing, stats?.view_counts.source_missing],
   ];
   const providers = [
     ...PLATFORMS,
@@ -94,7 +98,7 @@ function SidebarContent({ stats, filters, onChange }: Props) {
   return (
     <>
       <div className="space-y-4.5">
-        <Group title="视图">
+        <Group title={sidebar.views}>
           {views.map(([view, name, count]) => (
             <Item
               key={view}
@@ -106,13 +110,13 @@ function SidebarContent({ stats, filters, onChange }: Props) {
             </Item>
           ))}
         </Group>
-        <Group title="AI 平台来源">
+        <Group title={sidebar.platforms}>
           <Item
             active={!filters.provider}
             count={stats?.provider_counts.reduce((sum, { total }) => sum + total, 0)}
             onClick={() => onChange({ provider: undefined, category: undefined })}
           >
-            全部平台
+            {sidebar.allPlatforms}
           </Item>
           {providers.map((provider) => (
             <Fragment key={provider}>
@@ -129,7 +133,7 @@ function SidebarContent({ stats, filters, onChange }: Props) {
               {filters.provider === provider && (
                 <div
                   role="group"
-                  aria-label={`${PROVIDERS[provider].short} 子分类`}
+                  aria-label={sidebar.categoriesOf(PROVIDERS[provider].short)}
                   className="border-border my-0.5 ml-3.5 border-l pl-1.5"
                 >
                   {CATEGORIES.map((category) => (
@@ -152,12 +156,12 @@ function SidebarContent({ stats, filters, onChange }: Props) {
             </Fragment>
           ))}
         </Group>
-        <Group title="工作区">
+        <Group title={sidebar.workspaces}>
           <Item
             active={!filters.workspace}
             onClick={() => onChange({ workspace: undefined })}
           >
-            全部工作区
+            {sidebar.allWorkspaces}
           </Item>
           {workspaces.map((workspace) => (
             <Item
@@ -176,12 +180,12 @@ function SidebarContent({ stats, filters, onChange }: Props) {
             </Item>
           ))}
         </Group>
-        <Group title="标签">
+        <Group title={sidebar.tags}>
           {stats?.tags.length === 0 && (
             <p className="text-muted px-2.5 text-xs">
               {filters.provider || filters.view !== 'all' || filters.onlyMissing
-                ? '当前条件下没有标签'
-                : '还没有标签，可在对话顶部添加'}
+                ? sidebar.noTagsHere
+                : sidebar.noTags}
             </p>
           )}
           {stats?.tags.map((tag) => (
@@ -198,15 +202,15 @@ function SidebarContent({ stats, filters, onChange }: Props) {
       </div>
       <div className="border-border bg-card space-y-1 rounded-lg border p-2.5 text-xs">
         <div className="flex justify-between">
-          <strong>保险库状态</strong>
-          <span className="text-success">Append-Only</span>
+          <strong>{sidebar.vaultStatus}</strong>
+          <span className="text-success">{sidebar.appendOnly}</span>
         </div>
         <div className="text-muted flex justify-between">
-          <span>凭据黑名单</span>
-          <span>已启用</span>
+          <span>{sidebar.blocklist}</span>
+          <span>{sidebar.enabled}</span>
         </div>
         <div className="text-muted flex justify-between">
-          <span>已保底（源删）</span>
+          <span>{sidebar.keptCount}</span>
           <span className="font-mono">{formatCount(stats?.tombstone_count ?? 0)}</span>
         </div>
       </div>

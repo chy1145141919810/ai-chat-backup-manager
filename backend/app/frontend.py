@@ -7,7 +7,13 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
-DEFAULT_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+# The build in a checkout, and the copy that scripts/build_wheel.py puts into the package.
+SOURCE_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
+PACKAGED_DIST = Path(__file__).resolve().parent / "static"
+
+# Windows takes these from the registry, where other programs sometimes leave wrong values.
+# Browsers do not run a script that arrives as text/plain.
+_MEDIA_TYPES = {".js": "text/javascript", ".css": "text/css"}
 
 # Archived chats are untrusted content. Even if something slipped through the renderer, the
 # page may not run foreign scripts, load remote images, or send data anywhere else.
@@ -19,6 +25,14 @@ _HEADERS = {
     "Referrer-Policy": "no-referrer",
     "X-Content-Type-Options": "nosniff",
 }
+
+
+def default_dist() -> Path | None:
+    """Where the built interface is. A checkout comes first, so that a rebuild shows up."""
+    for dist in (SOURCE_DIST, PACKAGED_DIST):
+        if (dist / "index.html").is_file():
+            return dist
+    return None
 
 
 def serve_frontend(app: FastAPI, dist: Path) -> None:
@@ -34,7 +48,11 @@ def serve_frontend(app: FastAPI, dist: Path) -> None:
             cache = (
                 "public, max-age=31536000, immutable" if path.startswith("assets/") else "no-cache"
             )
-            return FileResponse(file, headers={**_HEADERS, "Cache-Control": cache})
+            return FileResponse(
+                file,
+                headers={**_HEADERS, "Cache-Control": cache},
+                media_type=_MEDIA_TYPES.get(file.suffix),
+            )
         if path.startswith("assets/"):
             raise HTTPException(404, "Not Found")
         # Any other path belongs to the client-side router.

@@ -16,7 +16,7 @@ from app.adapters import AdapterRegistry, default_registry
 from app.api.routes import router
 from app.config import ConfigError, ConfigStore
 from app.db import open_database
-from app.frontend import DEFAULT_DIST, serve_frontend
+from app.frontend import default_dist, serve_frontend
 
 # The API has no login, so it only answers requests addressed to this machine. Checking the
 # Host header stops web pages from reaching it through DNS rebinding.
@@ -26,7 +26,7 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 def create_app(
     store: ConfigStore | None = None,
     registry: AdapterRegistry | None = None,
-    frontend_dist: Path = DEFAULT_DIST,
+    frontend_dist: Path | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -52,6 +52,7 @@ def create_app(
     async def config_error(_: Request, exc: ConfigError) -> JSONResponse:
         return JSONResponse({"detail": str(exc)}, status_code=500)
 
-    if (frontend_dist / "index.html").is_file():
-        serve_frontend(app, frontend_dist)  # last, because it answers every other path
+    dist = frontend_dist or default_dist()
+    if dist and (dist / "index.html").is_file():
+        serve_frontend(app, dist)  # last, because it answers every other path
     return app

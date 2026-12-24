@@ -169,7 +169,7 @@ flowchart LR
 - **Credential blocklist.** `auth.json`, `.credentials.json`, `.env`, private keys and similar
   files are never opened.
 - **Protected interface.** A Content Security Policy blocks foreign scripts, and archived HTML is
-  shown as text. Uploads that come from other websites are rejected.
+  shown as text. Changes requested by other websites are rejected.
 - **Careful imports.** Archives are never unpacked to disk, and size limits stop zip bombs.
 - **Not encrypted.** Anyone who can read your files can read the vault. Use disk encryption.
 

@@ -22,7 +22,24 @@ from app.config import ConfigStore
 from app.db import connect, repository, schema_version, transaction
 from app.services import importer, markdown, sync
 
-router = APIRouter(prefix="/api/v1")
+
+def refuse_other_websites(request: Request) -> None:
+    """Browsers let any website send forms to this address, but they add where it came from.
+
+    Programs such as curl send no `Origin` and are not affected.
+    """
+    origin = request.headers.get("origin")
+    if origin is None or request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    try:
+        host = urlsplit(origin).hostname
+    except ValueError:
+        host = None
+    if host not in ("127.0.0.1", "localhost"):
+        raise HTTPException(403, "Requests from other websites are not allowed")
+
+
+router = APIRouter(prefix="/api/v1", dependencies=[Depends(refuse_other_websites)])
 
 
 def get_store(request: Request) -> ConfigStore:
@@ -182,10 +199,6 @@ _UPLOAD_FORM = {
 
 @router.post("/import/web", response_model=schemas.ImportResponse, openapi_extra=_UPLOAD_FORM)
 async def import_web(request: Request, conn: Connection, registry: Registry) -> dict[str, Any]:
-    # Browsers let any website post a form here, and what gets imported cannot be deleted.
-    origin = request.headers.get("origin")
-    if origin is not None and urlsplit(origin).hostname not in ("127.0.0.1", "localhost"):
-        raise HTTPException(403, "Requests from other websites are not allowed")
     async with receive_upload(request, importer.MAX_UPLOAD_BYTES) as (path, provider):
         return await run_in_threadpool(_import, request, conn, registry, path, provider)
 

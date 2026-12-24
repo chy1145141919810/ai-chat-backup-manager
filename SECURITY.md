@@ -22,7 +22,7 @@ The application runs on your computer, for one user, and has no account or passw
 | Losing history when an account is banned or a session is deleted | Append-only vault, database triggers against deletion |
 | Collecting credentials by accident | Blocklist checked before a file is opened, read-only access to sources |
 | Access from the network | The server only listens on `127.0.0.1` and checks the `Host` header |
-| Other websites using the local API | No CORS headers, uploads with a foreign `Origin` are rejected |
+| Other websites using the local API | No CORS headers, every request that changes something is rejected if it has a foreign `Origin` |
 | Scripts hidden in archived conversations | Content Security Policy, no raw HTML in the interface |
 | Malicious archives | Nothing is unpacked to disk, limits for size and compression ratio |
 | Sharing secrets by accident | API keys, tokens and local paths are masked by default when continuing a chat |

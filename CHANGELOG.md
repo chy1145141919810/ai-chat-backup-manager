@@ -10,6 +10,9 @@ First public version.
 - Incremental, read-only sync of Claude Code, Codex and Antigravity.
 - Import of the official exports of ChatGPT, Claude and Gemini (Google Takeout), with automatic
   recognition of the platform.
+- ChatGPT: the invisible reference marks of the web app are removed from answers, projects are
+  recognised in exports from 2026, and group chats (`group_chats.json`) are imported.
+- The importers of all three platforms have been checked with real exports.
 - Google Takeout: entries that only log an action are left out, images are listed as attachments,
   and the notes about attachments no longer end up in the prompt. Questions and answers that link to
   the same chat become one conversation; entries without a link, such as a canvas, stay on their own.
@@ -50,5 +53,3 @@ First public version.
 ### Known limits
 
 - Files and images are not copied, only their names and sizes.
-- The Claude and Gemini (Google Takeout) importers have been checked with real exports, the ChatGPT
-  importer only with synthetic ones.

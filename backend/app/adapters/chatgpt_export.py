@@ -1,7 +1,9 @@
-"""Conversations from a ChatGPT data export (`conversations.json`)."""
+"""Conversations from a ChatGPT data export (`conversations.json` and `group_chats.json`)."""
 
 from __future__ import annotations
 
+import json
+import re
 from typing import Any
 
 from app.adapters.base import (
@@ -28,6 +30,11 @@ _ROLES: dict[str, Role] = {
 }
 # Custom instructions and memories that are sent along with every conversation.
 _CONTEXT = frozenset({"user_editable_context", "model_editable_context"})
+# Private characters around references that only the web app can resolve, for example
+# "\ue200cite\ue202turn0search1\ue201", and around the text that a reference belongs to.
+_REFERENCE = re.compile("\ue200([^\ue200\ue201]*)\ue201")
+_ENTITY = "entity\ue202"
+_CONTROLS = re.compile("[\ue200-\ue20f]")
 
 
 def parse_conversation(record: dict[str, Any]) -> CanonicalConversation:
@@ -51,8 +58,9 @@ def parse_conversation(record: dict[str, Any]) -> CanonicalConversation:
         "archived": record.get("is_archived") is True,
         # Edited or regenerated versions; only the branch shown in ChatGPT is archived.
         "other_branch_messages": len(others),
-        # A project ("snorlax") or a custom GPT.
-        "gizmo_id": optional_text(record.get("gizmo_id")),
+        # A project ("snorlax") or a custom GPT. The name of the field changed in 2026.
+        "gizmo_id": optional_text(record.get("gizmo_id"))
+        or optional_text(record.get("conversation_template_id")),
         "gizmo_type": optional_text(record.get("gizmo_type")),
     }
     return CanonicalConversation(
@@ -64,6 +72,37 @@ def parse_conversation(record: dict[str, Any]) -> CanonicalConversation:
         created_at=parse_time(record.get("create_time")),
         updated_at=parse_time(record.get("update_time")),
         metadata={key: value for key, value in metadata.items() if value},
+        messages=log.values(),
+    )
+
+
+def parse_group_chat(record: dict[str, Any]) -> CanonicalConversation:
+    external_id = optional_text(record.get("id"))
+    if external_id is None:
+        raise ValueError("group chat without an id")
+    # The newest message comes first, which decides between equal times.
+    messages = [as_dict(item) for item in reversed(as_list(record.get("messages")))]
+    times = [parse_time(message.get("created_at")) for message in messages]
+    log = MessageLog()
+    for index in sorted(
+        range(len(messages)), key=lambda i: t.timestamp() if (t := times[i]) else 0
+    ):
+        message = messages[index]
+        log.add(
+            optional_text(message.get("id")) or f"message-{len(messages) - index}",
+            _ROLES.get(str(message.get("role")), "user"),  # most likely one of the members
+            _without_markers(clean_text(message.get("text"))),
+            created_at=times[index],
+            attachments=_group_attachments(message),
+        )
+    return CanonicalConversation(
+        external_id=f"group:{external_id}",
+        origin="web_export",
+        category="chat",
+        title=make_title(record.get("name")),
+        created_at=parse_time(record.get("created_at")),
+        updated_at=parse_time(record.get("updated_at")),
+        metadata={"group_chat": True},
         messages=log.values(),
     )
 
@@ -101,7 +140,7 @@ def _add(log: MessageLog, node_id: str, message: dict[str, Any]) -> str | None:
     kind_of_content = content.get("content_type")
     role = _ROLES.get(str(author.get("role")), "assistant")
     recipient = optional_text(message.get("recipient")) or "all"
-    text = _text(content)
+    text = _without_markers(_text(content))
     kind: MessageKind = "text"
     tool_name = None
     if kind_of_content in ("thoughts", "reasoning_recap"):
@@ -125,6 +164,21 @@ def _add(log: MessageLog, node_id: str, message: dict[str, Any]) -> str | None:
         attachments=_attachments(metadata),
     )
     return model
+
+
+def _without_markers(text: str) -> str:
+    """Remove the private reference marks of the web app, but no text that people can read."""
+
+    def readable(match: re.Match[str]) -> str:
+        if match[1].startswith(_ENTITY):
+            try:
+                _, name, *_ = json.loads(match[1].removeprefix(_ENTITY))
+            except (ValueError, TypeError, RecursionError):
+                return ""
+            return name if isinstance(name, str) else ""
+        return ""
+
+    return _CONTROLS.sub("", _REFERENCE.sub(readable, text))
 
 
 def _text(content: dict[str, Any]) -> str:
@@ -163,4 +217,13 @@ def _attachments(metadata: dict[str, Any]) -> list[CanonicalAttachment]:
             mime_type=optional_text(item.get("mime_type") or item.get("mimeType")),
             size_bytes=size if type(size) is int and size >= 0 else None,
         )
+    return list(found.values())
+
+
+def _group_attachments(message: dict[str, Any]) -> list[CanonicalAttachment]:
+    found: dict[str, CanonicalAttachment] = {}
+    for index, item in enumerate(map(as_dict, as_list(message.get("attachments")))):
+        external_id = optional_text(item.get("target_id")) or f"attachment-{index}"
+        name = optional_text(item.get("title")) or optional_text(item.get("type")) or external_id
+        found[external_id] = CanonicalAttachment(external_id=external_id, filename=name)
     return list(found.values())

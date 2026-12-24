@@ -89,7 +89,7 @@ ai-chat-backup serve --open
 - Google Takeout 中少数记录的对话归属。它记录的是一问一答，带有会话链接的问答会自动合并为多轮对话，
   没有会话链接的记录（如独立的 Canvas）各自保留为一条。
 
-Claude 和 Gemini（Google Takeout）的导入已用真实导出包验证，ChatGPT 的导入目前只用合成文件测试过。如果你的导出包无法导入，欢迎
+ChatGPT、Claude、Gemini（Google Takeout）三大平台的导入均已通过真实导出包验证。如果你的导出包无法导入，欢迎
 [提交 Issue](https://github.com/chy1145141919810/ai-chat-backup-manager/issues/new/choose)，但请不要附上导出包。
 
 ## 备份指南

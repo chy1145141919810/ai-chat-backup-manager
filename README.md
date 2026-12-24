@@ -97,8 +97,8 @@ What is not archived:
 - The chat of some entries in Google Takeout. It lists single questions with their answers. Those
   that link to a chat are put together again; the others, such as a canvas, are kept one by one.
 
-The Claude and Gemini (Google Takeout) importers have been checked with real exports. The ChatGPT
-importer has so far only been tested with synthetic files. If one of your exports does not work,
+The importers for ChatGPT, Claude and Gemini (Google Takeout) have all been checked with real
+exports. If one of your exports does not work,
 please [open an issue](https://github.com/chy1145141919810/ai-chat-backup-manager/issues/new/choose),
 without attaching the export.
 

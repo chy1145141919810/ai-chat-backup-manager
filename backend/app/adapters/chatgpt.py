@@ -19,7 +19,8 @@ from app.adapters.base import (
     ScanEvent,
     ScanWarning,
 )
-from app.adapters.conversations_json import parse_conversations
+from app.adapters.conversations_json import parse_conversations, parse_records
+from app.adapters.exports import ExportFile
 from app.adapters.local_files import (
     MessageLog,
     ReadStats,
@@ -137,6 +138,13 @@ class ChatGPTAdapter(BaseProviderAdapter):
 
     def parse_web_export(self, export: Path) -> Iterator[CanonicalConversation | ScanWarning]:
         yield from parse_conversations(export, chatgpt_export.parse_conversation)
+        with ExportFile(export) as opened:
+            for name in opened.names():
+                if name.split("/")[-1] == "group_chats.json":
+                    chats = opened.records(name, key="chats")
+                    for event in parse_records(chats, chatgpt_export.parse_group_chat):
+                        if isinstance(event, ScanWarning) or event.messages:
+                            yield event
 
 
 def _preference(file: Path) -> tuple[float, bool]:

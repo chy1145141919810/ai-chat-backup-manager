@@ -112,6 +112,98 @@ def test_chatgpt_survives_a_loop(registry: AdapterRegistry, tmp_path: Path) -> N
     assert [m.content for m in parse(registry, "chatgpt", file)[0].messages] == ["b", "a"]
 
 
+def chatgpt_record(name: str, text: str, **fields: object) -> dict:
+    message = {
+        "id": f"{name}-1",
+        "author": {"role": "assistant"},
+        "content": {"content_type": "text", "parts": [text]},
+    }
+    mapping = {"n": {"id": "n", "parent": None, "message": message}}
+    return {"id": name, "title": name, "current_node": "n", "mapping": mapping, **fields}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("A fact.\ue200cite\ue202turn0search1\ue202turn0search2\ue201\nNext", "A fact.\nNext"),
+        ("From a file\ue200filecite\ue202turn1file0\ue202L1-L9\ue201.", "From a file."),
+        ("A\ue200memcite\ue202x\ue201\ue200i\ue202y\ue201 B\ue200genui\ue202{}\ue201", "A B"),
+        ('In \ue200entity\ue202["city","示例城","a town"]\ue201, today', "In 示例城, today"),
+        ("Bad \ue200entity\ue202[broken\ue201x", "Bad x"),
+        ('Bad \ue200entity\ue202["city"]\ue201x \ue200entity\ue2027\ue201y', "Bad x y"),
+        ("\ue203Quoted text\ue204 and \ue206more", "Quoted text and more"),
+        (
+            "```py\nif x:\n    y = [1]  # ok\n```\ue200cite\ue202a\ue201",
+            "```py\nif x:\n    y = [1]  # ok\n```",
+        ),
+        ("Other private signs \ue000 \uf8ff stay", "Other private signs \ue000 \uf8ff stay"),
+    ],
+)
+def test_chatgpt_reference_marks(
+    registry: AdapterRegistry, tmp_path: Path, text: str, expected: str
+) -> None:
+    file = tmp_path / "conversations.json"
+    file.write_text(json.dumps([chatgpt_record("a", text)]), encoding="utf-8")
+    [conversation] = parse(registry, "chatgpt", file)
+    assert [m.content for m in conversation.messages] == [expected]
+
+
+def test_chatgpt_projects(registry: AdapterRegistry, tmp_path: Path) -> None:
+    records = [
+        chatgpt_record("new", "x", conversation_template_id="g-p-new", gizmo_id=None),
+        chatgpt_record("old", "x", conversation_template_id="other", gizmo_id="g-p-old"),
+        chatgpt_record("none", "x", conversation_template_id=None),
+    ]
+    file = tmp_path / "conversations.json"
+    file.write_text(json.dumps(records), encoding="utf-8")
+    found = [(c.category, c.metadata.get("gizmo_id")) for c in parse(registry, "chatgpt", file)]
+    assert found == [("project", "g-p-new"), ("project", "g-p-old"), ("chat", None)]
+
+
+def test_chatgpt_group_chats(registry: AdapterRegistry, tmp_path: Path) -> None:
+    def message(name: str, minute: int, **fields: object) -> dict:
+        time = f"2026-01-01T00:0{minute}:00Z"
+        return {"id": name, "role": "user", "text": name, "created_at": time, **fields}
+
+    widget = {"target_id": "w", "type": "widget", "title": None, "url": None}
+    messages = [  # the newest comes first
+        message("d", 3, role="somebody", text="d\ue200cite\ue202x\ue201"),
+        message("c", 2, role="assistant"),
+        message("b", 2, text="", attachments=[widget]),
+        message("a", 1, attachments=[]),
+    ]
+    times = {"created_at": "2026-01-01T00:00:00Z", "updated_at": "2026-01-01T00:03:00Z"}
+    chats = [
+        {"id": "same", "name": "Trip", "messages": messages, **times},
+        {"id": "empty", "name": "Nothing", "messages": [], **times},
+        {"name": "No id", "messages": messages, **times},
+    ]
+
+    def export(content: object) -> Path:
+        entries = {
+            "conversations-000.json": json.dumps([chatgpt_record("same", "x")]),
+            "group_chats.json": json.dumps(content),
+        }
+        return make_zip(tmp_path / "groups.zip", entries)
+
+    path = export({"version": 1, "chats": chats})
+    assert detect_provider(path) == "chatgpt"
+    usual, group, warning = registry.get("chatgpt").parse_web_export(path)
+    assert usual.external_id == "same"
+    assert (group.external_id, group.title, group.category) == ("group:same", "Trip", "chat")
+    assert (group.origin, group.metadata) == ("web_export", {"group_chat": True})
+    assert group.updated_at == datetime(2026, 1, 1, 0, 3, tzinfo=UTC)
+    assert [(m.external_id, m.role, m.content) for m in group.messages] == [
+        ("a", "user", "a"),
+        ("b", "user", "[file]"),
+        ("c", "assistant", "c"),
+        ("d", "user", "d"),
+    ]
+    assert [a.filename for a in group.messages[1].attachments] == ["widget"]
+    assert isinstance(warning, ScanWarning)
+    assert len(parse(registry, "chatgpt", export({"chats": []}))) == 1
+
+
 # --- Claude ---------------------------------------------------------------------------
 
 
